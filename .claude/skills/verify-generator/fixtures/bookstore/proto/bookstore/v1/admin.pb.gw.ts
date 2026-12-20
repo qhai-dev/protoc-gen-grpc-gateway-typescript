@@ -35,45 +35,39 @@ export type HttpRequest = <T>(options: HttpRequestOptions) => Promise<T>;
 // ImportBooks not generated: client-streaming RPC: not supported
 /**
  * ShelfAdminService manages shelves. It lives in its own file, so it gets its
- * own .pb.gw.ts and its own factory.
+ * own .pb.gw.ts and its own service class.
  */
-export interface ShelfAdminService {
+export class ShelfAdminService {
+  private readonly send: HttpRequest;
+
+  constructor(send: HttpRequest) {
+    this.send = send;
+  }
+
   /**
    * CreateShelf sends the whole Shelf as the body.
    */
-  CreateShelf(request: types.Shelf, options?: HttpCallOptions): Promise<types.Shelf>;
+  async CreateShelf(request: types.Shelf, options?: HttpCallOptions): Promise<types.Shelf> {
+    return this.send<types.Shelf>({
+      ...options,
+      url: `/v1/shelves`,
+      method: "POST",
+      body: request,
+    });
+  }
+
   /**
    * DeleteShelf returns google.protobuf.Empty, inlined as Record<string, never>.
    */
-  DeleteShelf(request: DeleteShelfRequest, options?: HttpCallOptions): Promise<Record<string, never>>;
-}
+  async DeleteShelf(request: DeleteShelfRequest, options?: HttpCallOptions): Promise<Record<string, never>> {
+    if (request.shelf == null) {
+      throw new Error("missing required path parameter: shelf");
+    }
 
-export function createShelfAdminService(send: HttpRequest): ShelfAdminService {
-  return {
-    /**
-     * CreateShelf sends the whole Shelf as the body.
-     */
-    async CreateShelf(request: types.Shelf, options?: HttpCallOptions): Promise<types.Shelf> {
-      return send<types.Shelf>({
-        ...options,
-        url: `/v1/shelves`,
-        method: "POST",
-        body: request,
-      });
-    },
-    /**
-     * DeleteShelf returns google.protobuf.Empty, inlined as Record<string, never>.
-     */
-    async DeleteShelf(request: DeleteShelfRequest, options?: HttpCallOptions): Promise<Record<string, never>> {
-      if (request.shelf == null) {
-        throw new Error("missing required path parameter: shelf");
-      }
-
-      return send<Record<string, never>>({
-        ...options,
-        url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}`,
-        method: "DELETE",
-      });
-    },
-  };
+    return this.send<Record<string, never>>({
+      ...options,
+      url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}`,
+      method: "DELETE",
+    });
+  }
 }

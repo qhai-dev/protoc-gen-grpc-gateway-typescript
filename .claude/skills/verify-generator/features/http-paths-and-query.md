@@ -33,7 +33,7 @@ Preconditions:
 - **Write the driver.** Create `$RUN/driver.ts`:
 
 ```ts
-import { createBookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
+import { BookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
 import type { HttpRequest, HttpRequestOptions } from "./proto/bookstore/v1/bookstore.pb.gw.js";
 
 const calls: Array<Pick<HttpRequestOptions, "method" | "url" | "body">> = [];
@@ -41,7 +41,7 @@ const send: HttpRequest = async <T>(options: HttpRequestOptions): Promise<T> => 
   calls.push({ method: options.method, url: options.url, body: options.body });
   return {} as T;
 };
-const bookstore = createBookstoreService(send);
+const bookstore = new BookstoreService(send);
 
 await bookstore.GetShelf({ shelf: "shelves/a b" });
 await bookstore.UpdateBook({ book: { name: "shelves/1/books/42" } });

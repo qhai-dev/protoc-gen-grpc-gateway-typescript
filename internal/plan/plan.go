@@ -66,10 +66,9 @@ type ImportSpec struct {
 
 // ServicePlan is one service's client declarations.
 type ServicePlan struct {
-	Name        string
-	Comment     string
-	FactoryName string
-	Methods     []*MethodPlan
+	Name    string
+	Comment string
+	Methods []*MethodPlan
 }
 
 // MethodPlan is one RPC and the bindings that will be rendered for it.
@@ -137,7 +136,7 @@ func buildFile(f *model.File, cfg *config.Options, generated map[string]bool) (*
 		importsByProto: map[string]ImportSpec{},
 	}
 
-	services, transport, streaming, multiSeg, err := buildServices(f, cfg)
+	services, transport, streaming, multiSeg, err := buildServices(f)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +156,7 @@ func buildFile(f *model.File, cfg *config.Options, generated map[string]bool) (*
 	if collector.jsonValue {
 		fp.Helpers = append(fp.Helpers, codegen.HelperJSONValue)
 	}
-	if transport && cfg.ClientStyle != config.ClientStyleNone {
+	if transport {
 		fp.Helpers = append(fp.Helpers, codegen.HelperTransportContract)
 		if streaming {
 			fp.Helpers = append(fp.Helpers, codegen.HelperStreamTransportContract)
@@ -174,10 +173,7 @@ func buildFile(f *model.File, cfg *config.Options, generated map[string]bool) (*
 		}
 	}
 
-	declared := declaredNames(fp, cfg)
-	if err := checkValueNameCollisions(f.ProtoPath, fp, cfg); err != nil {
-		return nil, err
-	}
+	declared := declaredNames(fp)
 	if err := checkHelperCollisions(f.ProtoPath, fp.reserved, declared); err != nil {
 		return nil, err
 	}
@@ -249,26 +245,20 @@ func buildDeclarations(f *model.File) []Declaration {
 // buildServices resolves every binding into a rendering plan and reports the
 // client-wide helper needs: whether any binding exists, whether any binding is
 // streaming, and whether any path variable spans multiple segments.
-func buildServices(f *model.File, cfg *config.Options) ([]*ServicePlan, bool, bool, bool, error) {
+func buildServices(f *model.File) ([]*ServicePlan, bool, bool, bool, error) {
 	var out []*ServicePlan
 	transport := false
 	streaming := false
 	multiSeg := false
-	fileUsed := map[string]int{}
 
 	for _, svc := range f.Services {
 		sp := &ServicePlan{
-			Name:        svc.Name,
-			Comment:     svc.Comment,
-			FactoryName: svc.FactoryName,
+			Name:    svc.Name,
+			Comment: svc.Comment,
 		}
-		// Factory methods live on a per-service interface, so names only have
-		// to be unique inside that service. Functions are module exports and
-		// share one scope across the file.
-		scope := fileUsed
-		if cfg.ClientStyle == config.ClientStyleFactory {
-			scope = map[string]int{}
-		}
+		// Class methods live on a per-service type, so names only have to be
+		// unique inside that service.
+		scope := map[string]int{}
 		for _, m := range svc.Methods {
 			mp := &MethodPlan{
 				Name:            m.Name,
@@ -333,7 +323,7 @@ func buildServices(f *model.File, cfg *config.Options) ([]*ServicePlan, bool, bo
 }
 
 // declaredNames collects the top-level TypeScript identifiers the file emits.
-func declaredNames(fp *FilePlan, cfg *config.Options) map[string]bool {
+func declaredNames(fp *FilePlan) map[string]bool {
 	names := map[string]bool{}
 	for _, d := range fp.Declarations {
 		switch d.Kind {
@@ -344,19 +334,9 @@ func declaredNames(fp *FilePlan, cfg *config.Options) map[string]bool {
 		}
 	}
 	for _, svc := range fp.Services {
-		if !hasBindings(svc) || cfg.ClientStyle == config.ClientStyleNone {
-			continue
+		if hasBindings(svc) {
+			names[svc.Name] = true
 		}
-		if cfg.ClientStyle == config.ClientStyleFunctions {
-			for _, m := range svc.Methods {
-				for _, b := range m.Bindings {
-					names[b.ClientName] = true
-				}
-			}
-			continue
-		}
-		names[svc.Name] = true
-		names[svc.FactoryName] = true
 	}
 	return names
 }
@@ -368,37 +348,6 @@ func hasBindings(svc *ServicePlan) bool {
 		}
 	}
 	return false
-}
-
-// checkValueNameCollisions catches collisions that only exist in the value
-// namespace. A message is emitted as a type alias and can share a name with a
-// functions-style export, but an enum under enum_style=enum or const is a value
-// and duplicates the function declaration. Factory services and helpers are
-// already covered by model and helper checks.
-func checkValueNameCollisions(protoPath string, fp *FilePlan, cfg *config.Options) error {
-	if cfg.ClientStyle != config.ClientStyleFunctions ||
-		cfg.EnumStyle == config.EnumStyleUnion {
-		return nil
-	}
-	enums := map[string]string{}
-	for _, d := range fp.Declarations {
-		if d.Kind == DeclarationEnum {
-			enums[d.Enum.TSName] = string(d.Enum.FullName)
-		}
-	}
-	for _, svc := range fp.Services {
-		for _, m := range svc.Methods {
-			for _, b := range m.Bindings {
-				if fullName, ok := enums[b.ClientName]; ok {
-					return fmt.Errorf(
-						"%s: generated function %q collides with enum %s; rename the method or enum",
-						protoPath, b.ClientName, fullName,
-					)
-				}
-			}
-		}
-	}
-	return nil
 }
 
 // RenderedFields returns fields in the order the type renderer first renders
@@ -497,20 +446,11 @@ func emittedNamespaces(fp *FilePlan, cfg *config.Options) (typeNames, valueNames
 		}
 	}
 	for _, svc := range fp.Services {
-		if !hasBindings(svc) || cfg.ClientStyle == config.ClientStyleNone {
+		if !hasBindings(svc) {
 			continue
 		}
-		switch cfg.ClientStyle {
-		case config.ClientStyleFunctions:
-			for _, m := range svc.Methods {
-				for _, b := range m.Bindings {
-					valueNames[b.ClientName] = true
-				}
-			}
-		default:
-			typeNames[svc.Name] = true
-			valueNames[svc.FactoryName] = true
-		}
+		typeNames[svc.Name] = true
+		valueNames[svc.Name] = true
 	}
 	return typeNames, valueNames
 }

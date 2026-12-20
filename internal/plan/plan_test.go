@@ -34,8 +34,7 @@ func TestBuildCollectsImportsHelpersAndReservedNames(t *testing.T) {
 	}
 	a.Messages = []*model.Message{req, resp}
 	a.Services = []*model.Service{{
-		Name:        "AService",
-		FactoryName: "createAService",
+		Name: "AService",
 		Methods: []*model.Method{{
 			Name:   "Get",
 			Input:  req,

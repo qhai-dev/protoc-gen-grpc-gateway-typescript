@@ -205,307 +205,270 @@ const encodePathSegments = (value: unknown): string =>
 /**
  * BookstoreService is the public read/write API.
  */
-export interface BookstoreService {
+export class BookstoreService {
+  private readonly send: HttpRequest;
+
+  constructor(send: HttpRequest) {
+    this.send = send;
+  }
+
   /**
    * GetShelf returns one shelf. The shelf id is a single path segment.
    */
-  GetShelf(request: GetShelfRequest, options?: HttpCallOptions): Promise<types.Shelf>;
+  async GetShelf(request: GetShelfRequest, options?: HttpCallOptions): Promise<types.Shelf> {
+    if (request.shelf == null) {
+      throw new Error("missing required path parameter: shelf");
+    }
+
+    return this.send<types.Shelf>({
+      ...options,
+      url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}`,
+      method: "GET",
+    });
+  }
+
   /**
    * GetLegacyShelf uses a fixed sub-template: the URL segment is always
    * "legacy", so the request value is neither sent nor required.
    */
-  GetLegacyShelf(request: GetLegacyShelfRequest, options?: HttpCallOptions): Promise<types.Shelf>;
+  async GetLegacyShelf(request: GetLegacyShelfRequest, options?: HttpCallOptions): Promise<types.Shelf> {
+    void request;
+
+    return this.send<types.Shelf>({
+      ...options,
+      url: `/v1/legacy/shelf`,
+      method: "GET",
+    });
+  }
+
   /**
    * ListBooks pages through a shelf. Every field not bound by the path is a
    * query parameter.
    */
-  ListBooks(request: ListBooksRequest, options?: HttpCallOptions): Promise<ListBooksResponse>;
+  async ListBooks(request: ListBooksRequest, options?: HttpCallOptions): Promise<ListBooksResponse> {
+    if (request.shelf == null) {
+      throw new Error("missing required path parameter: shelf");
+    }
+
+    const query = new URLSearchParams();
+    if (request.pageSize != null) {
+      query.append("pageSize", String(request.pageSize));
+    }
+    if (request.pageToken != null) {
+      query.append("pageToken", String(request.pageToken));
+    }
+    if (request.filter?.genre != null) {
+      query.append("filter.genre", String(request.filter?.genre));
+    }
+    if (request.filter?.author?.name != null) {
+      query.append("filter.author.name", String(request.filter?.author?.name));
+    }
+    if (request.filter?.author?.bio != null) {
+      query.append("filter.author.bio", String(request.filter?.author?.bio));
+    }
+    if (request.filter?.publishedAfter != null) {
+      query.append("filter.publishedAfter", String(request.filter?.publishedAfter));
+    }
+    if (request.filter?.minPrice != null) {
+      query.append("filter.minPrice", String(request.filter?.minPrice));
+    }
+    (request.filter?.tags ?? []).forEach((value) => {
+      query.append("filter.tags", String(value));
+    });
+    Object.entries(request.filter?.attributes ?? {}).forEach(([key, value]) => {
+      query.append(`filter.attributes[${key}]`, String(value));
+    });
+    if (request.filter?.inStockOnly != null) {
+      query.append("filter.inStockOnly", String(request.filter?.inStockOnly));
+    }
+    (request.orderBy ?? []).forEach((value) => {
+      query.append("orderBy", String(value));
+    });
+    Object.entries(request.labels ?? {}).forEach(([key, value]) => {
+      query.append(`labels[${key}]`, String(value));
+    });
+    if (request.includeOutOfStock != null) {
+      query.append("includeOutOfStock", String(request.includeOutOfStock));
+    }
+    if (request.minUnits != null) {
+      query.append("minUnits", String(request.minUnits));
+    }
+    if (request.updatedAfter != null) {
+      query.append("updatedAfter", String(request.updatedAfter));
+    }
+    const queryString = query.toString();
+
+    return this.send<ListBooksResponse>({
+      ...options,
+      url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}/books`.concat(queryString === "" ? "" : `?${queryString}`),
+      method: "GET",
+    });
+  }
+
   /**
    * GetBook looks a book up by shelf/id, or by ISBN. The additional binding
    * becomes getBookBinding2 and derives its own query parameters.
    */
-  GetBook(request: GetBookRequest, options?: HttpCallOptions): Promise<types.Book>;
+  async GetBook(request: GetBookRequest, options?: HttpCallOptions): Promise<types.Book> {
+    if (request.shelf == null) {
+      throw new Error("missing required path parameter: shelf");
+    }
+
+    if (request.bookId == null) {
+      throw new Error("missing required path parameter: book_id");
+    }
+
+    const query = new URLSearchParams();
+    if (request.isbn != null) {
+      query.append("isbn", String(request.isbn));
+    }
+    const queryString = query.toString();
+
+    return this.send<types.Book>({
+      ...options,
+      url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}/books/${encodeURIComponent(String(request.bookId))}`.concat(queryString === "" ? "" : `?${queryString}`),
+      method: "GET",
+    });
+  }
+
   /**
    * GetBook looks a book up by shelf/id, or by ISBN. The additional binding
    * becomes getBookBinding2 and derives its own query parameters.
    */
-  GetBookBinding2(request: GetBookRequest, options?: HttpCallOptions): Promise<types.Book>;
+  async GetBookBinding2(request: GetBookRequest, options?: HttpCallOptions): Promise<types.Book> {
+    if (request.isbn == null) {
+      throw new Error("missing required path parameter: isbn");
+    }
+
+    const query = new URLSearchParams();
+    if (request.shelf != null) {
+      query.append("shelf", String(request.shelf));
+    }
+    if (request.bookId != null) {
+      query.append("bookId", String(request.bookId));
+    }
+    const queryString = query.toString();
+
+    return this.send<types.Book>({
+      ...options,
+      url: `/v1/isbn/${encodeURIComponent(String(request.isbn))}`.concat(queryString === "" ? "" : `?${queryString}`),
+      method: "GET",
+    });
+  }
+
   /**
    * CreateBook sends only the book field as the body.
    */
-  CreateBook(request: CreateBookRequest, options?: HttpCallOptions): Promise<types.Book>;
+  async CreateBook(request: CreateBookRequest, options?: HttpCallOptions): Promise<types.Book> {
+    if (request.shelf == null) {
+      throw new Error("missing required path parameter: shelf");
+    }
+
+    return this.send<types.Book>({
+      ...options,
+      url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}/books`,
+      method: "POST",
+      body: request.book,
+    });
+  }
+
   /**
    * UpdateBook binds a nested, multi-segment path variable and sends the book
    * as the body; update_mask is the only query parameter.
    */
-  UpdateBook(request: UpdateBookRequest, options?: HttpCallOptions): Promise<types.Book>;
+  async UpdateBook(request: UpdateBookRequest, options?: HttpCallOptions): Promise<types.Book> {
+    if (request.book?.name == null) {
+      throw new Error("missing required path parameter: book.name");
+    }
+
+    const query = new URLSearchParams();
+    if (request.updateMask != null) {
+      query.append("updateMask", String(request.updateMask));
+    }
+    const queryString = query.toString();
+
+    return this.send<types.Book>({
+      ...options,
+      url: `/v1/${encodePathSegments(request.book?.name)}`.concat(queryString === "" ? "" : `?${queryString}`),
+      method: "PATCH",
+      body: request.book,
+    });
+  }
+
   /**
    * MoveBook is a custom verb on a multi-segment resource name, with a nested
    * message as the body.
    */
-  MoveBook(request: MoveBookRequest, options?: HttpCallOptions): Promise<types.Book>;
+  async MoveBook(request: MoveBookRequest, options?: HttpCallOptions): Promise<types.Book> {
+    if (request.name == null) {
+      throw new Error("missing required path parameter: name");
+    }
+
+    return this.send<types.Book>({
+      ...options,
+      url: `/v1/${encodePathSegments(request.name)}:move`,
+      method: "POST",
+      body: request.destination,
+    });
+  }
+
   /**
    * SearchBooks searches across shelves; the query is a path suffix.
    */
-  SearchBooks(request: SearchBooksRequest, options?: HttpCallOptions): Promise<ListBooksResponse>;
+  async SearchBooks(request: SearchBooksRequest, options?: HttpCallOptions): Promise<ListBooksResponse> {
+    const query = new URLSearchParams();
+    if (request.query != null) {
+      query.append("query", String(request.query));
+    }
+    if (request.filter?.genre != null) {
+      query.append("filter.genre", String(request.filter?.genre));
+    }
+    if (request.filter?.author?.name != null) {
+      query.append("filter.author.name", String(request.filter?.author?.name));
+    }
+    if (request.filter?.author?.bio != null) {
+      query.append("filter.author.bio", String(request.filter?.author?.bio));
+    }
+    if (request.filter?.publishedAfter != null) {
+      query.append("filter.publishedAfter", String(request.filter?.publishedAfter));
+    }
+    if (request.filter?.minPrice != null) {
+      query.append("filter.minPrice", String(request.filter?.minPrice));
+    }
+    (request.filter?.tags ?? []).forEach((value) => {
+      query.append("filter.tags", String(value));
+    });
+    Object.entries(request.filter?.attributes ?? {}).forEach(([key, value]) => {
+      query.append(`filter.attributes[${key}]`, String(value));
+    });
+    if (request.filter?.inStockOnly != null) {
+      query.append("filter.inStockOnly", String(request.filter?.inStockOnly));
+    }
+    if (request.pageSize != null) {
+      query.append("pageSize", String(request.pageSize));
+    }
+    const queryString = query.toString();
+
+    return this.send<ListBooksResponse>({
+      ...options,
+      url: `/v1/books:search`.concat(queryString === "" ? "" : `?${queryString}`),
+      method: "GET",
+    });
+  }
+
   /**
    * GetShelfStats returns a google.protobuf.Struct, which is inlined as a JSON
    * value in the generated TypeScript.
    */
-  GetShelfStats(request: GetShelfStatsRequest, options?: HttpCallOptions): Promise<Record<string, JsonValue>>;
-}
+  async GetShelfStats(request: GetShelfStatsRequest, options?: HttpCallOptions): Promise<Record<string, JsonValue>> {
+    if (request.shelf == null) {
+      throw new Error("missing required path parameter: shelf");
+    }
 
-export function createBookstoreService(send: HttpRequest): BookstoreService {
-  return {
-    /**
-     * GetShelf returns one shelf. The shelf id is a single path segment.
-     */
-    async GetShelf(request: GetShelfRequest, options?: HttpCallOptions): Promise<types.Shelf> {
-      if (request.shelf == null) {
-        throw new Error("missing required path parameter: shelf");
-      }
-
-      return send<types.Shelf>({
-        ...options,
-        url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}`,
-        method: "GET",
-      });
-    },
-    /**
-     * GetLegacyShelf uses a fixed sub-template: the URL segment is always
-     * "legacy", so the request value is neither sent nor required.
-     */
-    async GetLegacyShelf(request: GetLegacyShelfRequest, options?: HttpCallOptions): Promise<types.Shelf> {
-      void request;
-
-      return send<types.Shelf>({
-        ...options,
-        url: `/v1/legacy/shelf`,
-        method: "GET",
-      });
-    },
-    /**
-     * ListBooks pages through a shelf. Every field not bound by the path is a
-     * query parameter.
-     */
-    async ListBooks(request: ListBooksRequest, options?: HttpCallOptions): Promise<ListBooksResponse> {
-      if (request.shelf == null) {
-        throw new Error("missing required path parameter: shelf");
-      }
-
-      const query = new URLSearchParams();
-      if (request.pageSize != null) {
-        query.append("pageSize", String(request.pageSize));
-      }
-      if (request.pageToken != null) {
-        query.append("pageToken", String(request.pageToken));
-      }
-      if (request.filter?.genre != null) {
-        query.append("filter.genre", String(request.filter?.genre));
-      }
-      if (request.filter?.author?.name != null) {
-        query.append("filter.author.name", String(request.filter?.author?.name));
-      }
-      if (request.filter?.author?.bio != null) {
-        query.append("filter.author.bio", String(request.filter?.author?.bio));
-      }
-      if (request.filter?.publishedAfter != null) {
-        query.append("filter.publishedAfter", String(request.filter?.publishedAfter));
-      }
-      if (request.filter?.minPrice != null) {
-        query.append("filter.minPrice", String(request.filter?.minPrice));
-      }
-      (request.filter?.tags ?? []).forEach((value) => {
-        query.append("filter.tags", String(value));
-      });
-      Object.entries(request.filter?.attributes ?? {}).forEach(([key, value]) => {
-        query.append(`filter.attributes[${key}]`, String(value));
-      });
-      if (request.filter?.inStockOnly != null) {
-        query.append("filter.inStockOnly", String(request.filter?.inStockOnly));
-      }
-      (request.orderBy ?? []).forEach((value) => {
-        query.append("orderBy", String(value));
-      });
-      Object.entries(request.labels ?? {}).forEach(([key, value]) => {
-        query.append(`labels[${key}]`, String(value));
-      });
-      if (request.includeOutOfStock != null) {
-        query.append("includeOutOfStock", String(request.includeOutOfStock));
-      }
-      if (request.minUnits != null) {
-        query.append("minUnits", String(request.minUnits));
-      }
-      if (request.updatedAfter != null) {
-        query.append("updatedAfter", String(request.updatedAfter));
-      }
-      const queryString = query.toString();
-
-      return send<ListBooksResponse>({
-        ...options,
-        url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}/books`.concat(queryString === "" ? "" : `?${queryString}`),
-        method: "GET",
-      });
-    },
-    /**
-     * GetBook looks a book up by shelf/id, or by ISBN. The additional binding
-     * becomes getBookBinding2 and derives its own query parameters.
-     */
-    async GetBook(request: GetBookRequest, options?: HttpCallOptions): Promise<types.Book> {
-      if (request.shelf == null) {
-        throw new Error("missing required path parameter: shelf");
-      }
-
-      if (request.bookId == null) {
-        throw new Error("missing required path parameter: book_id");
-      }
-
-      const query = new URLSearchParams();
-      if (request.isbn != null) {
-        query.append("isbn", String(request.isbn));
-      }
-      const queryString = query.toString();
-
-      return send<types.Book>({
-        ...options,
-        url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}/books/${encodeURIComponent(String(request.bookId))}`.concat(queryString === "" ? "" : `?${queryString}`),
-        method: "GET",
-      });
-    },
-    /**
-     * GetBook looks a book up by shelf/id, or by ISBN. The additional binding
-     * becomes getBookBinding2 and derives its own query parameters.
-     */
-    async GetBookBinding2(request: GetBookRequest, options?: HttpCallOptions): Promise<types.Book> {
-      if (request.isbn == null) {
-        throw new Error("missing required path parameter: isbn");
-      }
-
-      const query = new URLSearchParams();
-      if (request.shelf != null) {
-        query.append("shelf", String(request.shelf));
-      }
-      if (request.bookId != null) {
-        query.append("bookId", String(request.bookId));
-      }
-      const queryString = query.toString();
-
-      return send<types.Book>({
-        ...options,
-        url: `/v1/isbn/${encodeURIComponent(String(request.isbn))}`.concat(queryString === "" ? "" : `?${queryString}`),
-        method: "GET",
-      });
-    },
-    /**
-     * CreateBook sends only the book field as the body.
-     */
-    async CreateBook(request: CreateBookRequest, options?: HttpCallOptions): Promise<types.Book> {
-      if (request.shelf == null) {
-        throw new Error("missing required path parameter: shelf");
-      }
-
-      return send<types.Book>({
-        ...options,
-        url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}/books`,
-        method: "POST",
-        body: request.book,
-      });
-    },
-    /**
-     * UpdateBook binds a nested, multi-segment path variable and sends the book
-     * as the body; update_mask is the only query parameter.
-     */
-    async UpdateBook(request: UpdateBookRequest, options?: HttpCallOptions): Promise<types.Book> {
-      if (request.book?.name == null) {
-        throw new Error("missing required path parameter: book.name");
-      }
-
-      const query = new URLSearchParams();
-      if (request.updateMask != null) {
-        query.append("updateMask", String(request.updateMask));
-      }
-      const queryString = query.toString();
-
-      return send<types.Book>({
-        ...options,
-        url: `/v1/${encodePathSegments(request.book?.name)}`.concat(queryString === "" ? "" : `?${queryString}`),
-        method: "PATCH",
-        body: request.book,
-      });
-    },
-    /**
-     * MoveBook is a custom verb on a multi-segment resource name, with a nested
-     * message as the body.
-     */
-    async MoveBook(request: MoveBookRequest, options?: HttpCallOptions): Promise<types.Book> {
-      if (request.name == null) {
-        throw new Error("missing required path parameter: name");
-      }
-
-      return send<types.Book>({
-        ...options,
-        url: `/v1/${encodePathSegments(request.name)}:move`,
-        method: "POST",
-        body: request.destination,
-      });
-    },
-    /**
-     * SearchBooks searches across shelves; the query is a path suffix.
-     */
-    async SearchBooks(request: SearchBooksRequest, options?: HttpCallOptions): Promise<ListBooksResponse> {
-      const query = new URLSearchParams();
-      if (request.query != null) {
-        query.append("query", String(request.query));
-      }
-      if (request.filter?.genre != null) {
-        query.append("filter.genre", String(request.filter?.genre));
-      }
-      if (request.filter?.author?.name != null) {
-        query.append("filter.author.name", String(request.filter?.author?.name));
-      }
-      if (request.filter?.author?.bio != null) {
-        query.append("filter.author.bio", String(request.filter?.author?.bio));
-      }
-      if (request.filter?.publishedAfter != null) {
-        query.append("filter.publishedAfter", String(request.filter?.publishedAfter));
-      }
-      if (request.filter?.minPrice != null) {
-        query.append("filter.minPrice", String(request.filter?.minPrice));
-      }
-      (request.filter?.tags ?? []).forEach((value) => {
-        query.append("filter.tags", String(value));
-      });
-      Object.entries(request.filter?.attributes ?? {}).forEach(([key, value]) => {
-        query.append(`filter.attributes[${key}]`, String(value));
-      });
-      if (request.filter?.inStockOnly != null) {
-        query.append("filter.inStockOnly", String(request.filter?.inStockOnly));
-      }
-      if (request.pageSize != null) {
-        query.append("pageSize", String(request.pageSize));
-      }
-      const queryString = query.toString();
-
-      return send<ListBooksResponse>({
-        ...options,
-        url: `/v1/books:search`.concat(queryString === "" ? "" : `?${queryString}`),
-        method: "GET",
-      });
-    },
-    /**
-     * GetShelfStats returns a google.protobuf.Struct, which is inlined as a JSON
-     * value in the generated TypeScript.
-     */
-    async GetShelfStats(request: GetShelfStatsRequest, options?: HttpCallOptions): Promise<Record<string, JsonValue>> {
-      if (request.shelf == null) {
-        throw new Error("missing required path parameter: shelf");
-      }
-
-      return send<Record<string, JsonValue>>({
-        ...options,
-        url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}/stats`,
-        method: "GET",
-      });
-    },
-  };
+    return this.send<Record<string, JsonValue>>({
+      ...options,
+      url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}/stats`,
+      method: "GET",
+    });
+  }
 }

@@ -89,28 +89,25 @@ export interface HttpRequestOptions {
 export type HttpCallOptions = Omit<HttpRequestOptions, "url" | "method" | "body">;
 export type HttpRequest = <T>(options: HttpRequestOptions) => Promise<T>;
 
-export interface BookstoreService {
-  GetShelf(request: GetShelfRequest, options?: HttpCallOptions): Promise<types.Shelf>;
-  ListBooks(request: ListBooksRequest, options?: HttpCallOptions): Promise<ListBooksResponse>;
-  GetBook(request: GetBookRequest, options?: HttpCallOptions): Promise<types.Book>;
-  GetBookBinding2(request: GetBookRequest, options?: HttpCallOptions): Promise<types.Book>;
-  // ...
-}
+export class BookstoreService {
+  private readonly send: HttpRequest;
 
-export function createBookstoreService(send: HttpRequest): BookstoreService {
-  return {
-    async GetShelf(request, options) {
-      if (request.shelf == null) {
-        throw new Error("missing required path parameter: shelf");
-      }
-      return send<types.Shelf>({
-        ...options,
-        url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}`,
-        method: "GET",
-      });
-    },
-    // ...
-  };
+  constructor(send: HttpRequest) {
+    this.send = send;
+  }
+
+  async GetShelf(request: GetShelfRequest, options?: HttpCallOptions): Promise<types.Shelf> {
+    if (request.shelf == null) {
+      throw new Error("missing required path parameter: shelf");
+    }
+    return this.send<types.Shelf>({
+      ...options,
+      url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}`,
+      method: "GET",
+    });
+  }
+
+  // ...
 }
 ```
 
@@ -122,7 +119,7 @@ another proto keeps its namespace import (`types.Shelf`).
 
 ```ts
 const send = createFetchClient({ baseUrl: "https://api.example.com" });
-const bookstore = createBookstoreService(send);
+const bookstore = new BookstoreService(send);
 
 const book = await bookstore.GetBook({ shelf: "shelves/1", bookId: "42" });
 ```

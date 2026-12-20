@@ -387,7 +387,7 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 			FileToGenerate: []string{"api/v1/thing.proto"},
 			ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 		}
-		resp := runRequest(t, req, "client_style=none", nil)
+		resp := runRequest(t, req, "", nil)
 		if !strings.Contains(resp.GetError(), `declaration "class" is a TypeScript reserved word`) {
 			t.Fatalf("expected a reserved-word error, got %q", resp.GetError())
 		}
@@ -400,7 +400,7 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 			FileToGenerate: []string{"api/v1/thing.proto"},
 			ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 		}
-		resp := runRequest(t, req, "client_style=none", nil)
+		resp := runRequest(t, req, "", nil)
 		if !strings.Contains(resp.GetError(), `declaration "string" is a TypeScript type keyword`) {
 			t.Fatalf("expected a type-keyword error, got %q", resp.GetError())
 		}
@@ -413,7 +413,7 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 			FileToGenerate: []string{"api/v1/thing.proto"},
 			ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 		}
-		resp := runRequest(t, req, "client_style=none", nil)
+		resp := runRequest(t, req, "", nil)
 		if !strings.Contains(resp.GetError(), `declaration "Record" shadows TypeScript type "Record"`) {
 			t.Fatalf("expected a Record shadow error, got %q", resp.GetError())
 		}
@@ -439,28 +439,37 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 		if !strings.Contains(resp.GetError(), `declaration "Promise" shadows TypeScript type "Promise"`) {
 			t.Fatalf("expected a Promise shadow error, got %q", resp.GetError())
 		}
-		if typesOnly := runRequest(t, req, "client_style=none", nil); typesOnly.GetError() != "" {
-			t.Errorf("client_style=none does not use Promise and must allow the name: %q", typesOnly.GetError())
+
+		noService := proto3File("api/v1/plain.proto", "api.v1")
+		noService.MessageType = []*descriptorpb.DescriptorProto{
+			message("Promise", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+		}
+		plainReq := &pluginpb.CodeGeneratorRequest{
+			FileToGenerate: []string{"api/v1/plain.proto"},
+			ProtoFile:      []*descriptorpb.FileDescriptorProto{noService},
+		}
+		if plain := runRequest(t, plainReq, "", nil); plain.GetError() != "" {
+			t.Errorf("a file with no client does not use Promise and must allow the name: %q", plain.GetError())
 		}
 	})
 
 	t.Run("value global shadow", func(t *testing.T) {
 		file := proto3File("api/v1/thing.proto", "api.v1")
 		file.MessageType = []*descriptorpb.DescriptorProto{
-			message("Req", scalarField("name", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
-			message("Res", scalarField("name", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+			message("Req", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+			message("Res", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
 		}
 		file.Service = []*descriptorpb.ServiceDescriptorProto{{
-			Name: proto.String("ThingService"),
+			Name: proto.String("String"),
 			Method: []*descriptorpb.MethodDescriptorProto{
-				methodWithRule("String", "api.v1.Req", "api.v1.Res", getRule("/v1/things")),
+				methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule("/v1/things/{id}")),
 			},
 		}}
 		req := &pluginpb.CodeGeneratorRequest{
 			FileToGenerate: []string{"api/v1/thing.proto"},
 			ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 		}
-		resp := runRequest(t, req, "client_style=functions", nil)
+		resp := runRequest(t, req, "", nil)
 		if !strings.Contains(resp.GetError(), `declaration "String" shadows TypeScript global "String"`) {
 			t.Fatalf("expected a String shadow error, got %q", resp.GetError())
 		}
@@ -482,10 +491,10 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 			FileToGenerate: []string{"api/v1/thing.proto"},
 			ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 		}
-		out := generateFromRequest(t, req, "client_style=functions")
+		out := generateFromRequest(t, req, "")
 		client := out["api/v1/thing.pb.gw.ts"]
-		if !strings.Contains(client, "export async function get(") {
-			t.Errorf("contextual keyword get must remain a valid export name\n%s", client)
+		if !strings.Contains(client, "async get(request: Req, options?: HttpCallOptions)") {
+			t.Errorf("contextual keyword get must remain a valid method name\n%s", client)
 		}
 	})
 }

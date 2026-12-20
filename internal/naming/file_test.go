@@ -116,12 +116,6 @@ func TestImportAlias(t *testing.T) {
 	}
 }
 
-func TestFactoryName(t *testing.T) {
-	if got := FactoryName("UserService"); got != "createUserService" {
-		t.Errorf("FactoryName = %q", got)
-	}
-}
-
 func TestOptionsRejectBigint(t *testing.T) {
 	// JSON has no bigint representation, so 64-bit integers are string or number.
 	o := config.Default()

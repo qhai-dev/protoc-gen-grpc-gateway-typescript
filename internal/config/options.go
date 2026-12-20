@@ -42,15 +42,6 @@ const (
 	OneofStyleFlat  OneofStyleMode = "flat"
 )
 
-// ClientStyleMode decides which client declarations a file gets.
-type ClientStyleMode string
-
-const (
-	ClientStyleFactory   ClientStyleMode = "factory"
-	ClientStyleFunctions ClientStyleMode = "functions"
-	ClientStyleNone      ClientStyleMode = "none"
-)
-
 // AdditionalBindingsMode decides whether extra bindings become methods.
 type AdditionalBindingsMode string
 
@@ -82,7 +73,6 @@ type Options struct {
 	EnumStyle          EnumStyleMode
 	OneofStyle         OneofStyleMode
 	EmitComment        bool
-	ClientStyle        ClientStyleMode
 	AdditionalBindings AdditionalBindingsMode
 	StrictHTTP         bool
 	Streaming          StreamingMode
@@ -100,7 +90,6 @@ func Default() *Options {
 		EnumStyle:           EnumStyleUnion,
 		OneofStyle:          OneofStyleUnion,
 		EmitComment:         true,
-		ClientStyle:         ClientStyleFactory,
 		AdditionalBindings:  AdditionalBindingsMethods,
 		Streaming:           StreamingGenerate,
 		seen:                map[string]bool{},
@@ -177,8 +166,6 @@ func (o *Options) Set(name, value string) error {
 			return fmt.Errorf("emit_comments: %w", err)
 		}
 		o.EmitComment = b
-	case "client_style":
-		o.ClientStyle = ClientStyleMode(value)
 	case "additional_bindings":
 		o.AdditionalBindings = AdditionalBindingsMode(value)
 	case "strict_http":
@@ -248,11 +235,6 @@ func (o *Options) Validate() error {
 	case OneofStyleUnion, OneofStyleFlat:
 	default:
 		return fmt.Errorf("oneof_style must be union or flat, got %q", string(o.OneofStyle))
-	}
-	switch o.ClientStyle {
-	case ClientStyleFactory, ClientStyleFunctions, ClientStyleNone:
-	default:
-		return fmt.Errorf("client_style must be factory, functions or none, got %q", string(o.ClientStyle))
 	}
 	switch o.AdditionalBindings {
 	case AdditionalBindingsMethods, AdditionalBindingsIgnore:

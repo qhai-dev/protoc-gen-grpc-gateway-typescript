@@ -7,7 +7,7 @@ import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 
 // ShelfAdminService manages shelves. It lives in its own file, so it gets its
-// own .pb.gw.ts and its own factory.
+// own .pb.gw.ts and its own service class.
 service ShelfAdminService {
   // CreateShelf sends the whole Shelf as the body.
   rpc CreateShelf(Shelf) returns (Shelf) {

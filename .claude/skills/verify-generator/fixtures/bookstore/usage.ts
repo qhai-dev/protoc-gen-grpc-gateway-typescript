@@ -2,8 +2,8 @@
 // generated clients looks like, and how to swap the transport.
 import { createFetchClient, HttpError } from "./transport.js";
 import type { HttpRequest, HttpRequestOptions } from "./transport.js";
-import { createBookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
-import { createShelfAdminService } from "./proto/bookstore/v1/admin.pb.gw.js";
+import { BookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
+import { ShelfAdminService } from "./proto/bookstore/v1/admin.pb.gw.js";
 
 /**
  * A transport wrapper: the generated clients only know HttpRequest, so auth,
@@ -28,8 +28,8 @@ export async function runExample(): Promise<void> {
     "secret-token",
   );
 
-  const bookstore = createBookstoreService(http);
-  const admin = createShelfAdminService(http);
+  const bookstore = new BookstoreService(http);
+  const admin = new ShelfAdminService(http);
 
   // GET /v1/shelves/{shelf}
   const shelf = await bookstore.GetShelf({ shelf: "shelves/1" });

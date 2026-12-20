@@ -90,7 +90,7 @@ func TestHandleDeclaresEditionsOnSuccess(t *testing.T) {
 }
 
 func TestHandleDoesNotMutateRequest(t *testing.T) {
-	req := minimalRequest("client_style=functions")
+	req := minimalRequest("long_type=number")
 	original := req.GetParameter()
 
 	first := config.Default()
@@ -107,8 +107,8 @@ func TestHandleDoesNotMutateRequest(t *testing.T) {
 	if resp := plugin.Handle(req, second, noopGenerate); resp.GetError() != "" {
 		t.Fatalf("second Handle: %s", resp.GetError())
 	}
-	if second.ClientStyle != config.ClientStyleFunctions {
-		t.Errorf("ClientStyle = %q, want functions", second.ClientStyle)
+	if second.LongType != config.LongTypeNumber {
+		t.Errorf("LongType = %q, want number", second.LongType)
 	}
 	if len(second.ModuleMap) != 0 {
 		t.Errorf("synthetic M entries leaked into ModuleMap: %v", second.ModuleMap)
@@ -117,13 +117,13 @@ func TestHandleDoesNotMutateRequest(t *testing.T) {
 
 func TestHandleReusedOptionsResetsDefaults(t *testing.T) {
 	c := config.Default()
-	if resp := plugin.Handle(minimalRequest("client_style=functions"), c, noopGenerate); resp.GetError() != "" {
+	if resp := plugin.Handle(minimalRequest("long_type=number"), c, noopGenerate); resp.GetError() != "" {
 		t.Fatalf("first Handle: %s", resp.GetError())
 	}
 	if resp := plugin.Handle(minimalRequest(""), c, noopGenerate); resp.GetError() != "" {
 		t.Fatalf("second Handle: %s", resp.GetError())
 	}
-	if c.ClientStyle != config.ClientStyleFactory {
-		t.Errorf("ClientStyle = %q, want default factory after reuse", c.ClientStyle)
+	if c.LongType != config.LongTypeString {
+		t.Errorf("LongType = %q, want default string after reuse", c.LongType)
 	}
 }

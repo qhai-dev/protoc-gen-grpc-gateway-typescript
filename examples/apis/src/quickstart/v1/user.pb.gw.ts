@@ -70,103 +70,91 @@ export type HttpRequest = <T>(options: HttpRequestOptions) => Promise<T>;
 /**
  * UserService is a small CRUD API used to show the generated TypeScript client.
  */
-export interface UserService {
+export class UserService {
+  private readonly send: HttpRequest;
+
+  constructor(send: HttpRequest) {
+    this.send = send;
+  }
+
   /**
    * GetUser returns one user by id.
    */
-  GetUser(request: GetUserRequest, options?: HttpCallOptions): Promise<User>;
+  async GetUser(request: GetUserRequest, options?: HttpCallOptions): Promise<User> {
+    if (request.id == null) {
+      throw new Error("missing required path parameter: id");
+    }
+
+    return this.send<User>({
+      ...options,
+      url: `/v1/users/${encodeURIComponent(String(request.id))}`,
+      method: "GET",
+    });
+  }
+
   /**
    * ListUsers lists users with query parameters for filtering and paging.
    */
-  ListUsers(request: ListUsersRequest, options?: HttpCallOptions): Promise<ListUsersResponse>;
+  async ListUsers(request: ListUsersRequest, options?: HttpCallOptions): Promise<ListUsersResponse> {
+    const query = new URLSearchParams();
+    if (request.pageSize != null) {
+      query.append("pageSize", String(request.pageSize));
+    }
+    if (request.pageToken != null) {
+      query.append("pageToken", String(request.pageToken));
+    }
+    if (request.query != null) {
+      query.append("query", String(request.query));
+    }
+    (request.roles ?? []).forEach((value) => {
+      query.append("roles", String(value));
+    });
+    if (request.activeOnly != null) {
+      query.append("activeOnly", String(request.activeOnly));
+    }
+    Object.entries(request.labels ?? {}).forEach(([key, value]) => {
+      query.append(`labels[${key}]`, String(value));
+    });
+    const queryString = query.toString();
+
+    return this.send<ListUsersResponse>({
+      ...options,
+      url: `/v1/users`.concat(queryString === "" ? "" : `?${queryString}`),
+      method: "GET",
+    });
+  }
+
   /**
    * CreateUser sends the user field as the JSON request body.
    */
-  CreateUser(request: CreateUserRequest, options?: HttpCallOptions): Promise<User>;
+  async CreateUser(request: CreateUserRequest, options?: HttpCallOptions): Promise<User> {
+    return this.send<User>({
+      ...options,
+      url: `/v1/users`,
+      method: "POST",
+      body: request.user,
+    });
+  }
+
   /**
    * UpdateUser updates a user identified by a nested path variable.
    */
-  UpdateUser(request: UpdateUserRequest, options?: HttpCallOptions): Promise<User>;
-}
+  async UpdateUser(request: UpdateUserRequest, options?: HttpCallOptions): Promise<User> {
+    if (request.user?.id == null) {
+      throw new Error("missing required path parameter: user.id");
+    }
 
-export function createUserService(send: HttpRequest): UserService {
-  return {
-    /**
-     * GetUser returns one user by id.
-     */
-    async GetUser(request: GetUserRequest, options?: HttpCallOptions): Promise<User> {
-      if (request.id == null) {
-        throw new Error("missing required path parameter: id");
-      }
+    const query = new URLSearchParams();
+    if (request.updateMask != null) {
+      query.append("updateMask", String(request.updateMask));
+    }
+    const queryString = query.toString();
 
-      return send<User>({
-        ...options,
-        url: `/v1/users/${encodeURIComponent(String(request.id))}`,
-        method: "GET",
-      });
-    },
-    /**
-     * ListUsers lists users with query parameters for filtering and paging.
-     */
-    async ListUsers(request: ListUsersRequest, options?: HttpCallOptions): Promise<ListUsersResponse> {
-      const query = new URLSearchParams();
-      if (request.pageSize != null) {
-        query.append("pageSize", String(request.pageSize));
-      }
-      if (request.pageToken != null) {
-        query.append("pageToken", String(request.pageToken));
-      }
-      if (request.query != null) {
-        query.append("query", String(request.query));
-      }
-      (request.roles ?? []).forEach((value) => {
-        query.append("roles", String(value));
-      });
-      if (request.activeOnly != null) {
-        query.append("activeOnly", String(request.activeOnly));
-      }
-      Object.entries(request.labels ?? {}).forEach(([key, value]) => {
-        query.append(`labels[${key}]`, String(value));
-      });
-      const queryString = query.toString();
-
-      return send<ListUsersResponse>({
-        ...options,
-        url: `/v1/users`.concat(queryString === "" ? "" : `?${queryString}`),
-        method: "GET",
-      });
-    },
-    /**
-     * CreateUser sends the user field as the JSON request body.
-     */
-    async CreateUser(request: CreateUserRequest, options?: HttpCallOptions): Promise<User> {
-      return send<User>({
-        ...options,
-        url: `/v1/users`,
-        method: "POST",
-        body: request.user,
-      });
-    },
-    /**
-     * UpdateUser updates a user identified by a nested path variable.
-     */
-    async UpdateUser(request: UpdateUserRequest, options?: HttpCallOptions): Promise<User> {
-      if (request.user?.id == null) {
-        throw new Error("missing required path parameter: user.id");
-      }
-
-      const query = new URLSearchParams();
-      if (request.updateMask != null) {
-        query.append("updateMask", String(request.updateMask));
-      }
-      const queryString = query.toString();
-
-      return send<User>({
-        ...options,
-        url: `/v1/users/${encodeURIComponent(String(request.user?.id))}`.concat(queryString === "" ? "" : `?${queryString}`),
-        method: "PATCH",
-        body: request.user,
-      });
-    },
-  };
+    return this.send<User>({
+      ...options,
+      url: `/v1/users/${encodeURIComponent(String(request.user?.id))}`.concat(queryString === "" ? "" : `?${queryString}`),
+      method: "PATCH",
+      body: request.user,
+    });
+  }
 }

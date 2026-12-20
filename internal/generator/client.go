@@ -70,10 +70,6 @@ func (w *clientWriter) writeBody(fp *plan.FilePlan) {
 
 // writeService renders one service.
 func (w *clientWriter) writeService(svc *plan.ServicePlan) {
-	if w.cfg.ClientStyle == config.ClientStyleNone {
-		return
-	}
-
 	generated := generatedBindings(svc)
 	if len(generated) == 0 {
 		if doc := w.doc(svc.Comment, 0); doc != "" {
@@ -85,13 +81,7 @@ func (w *clientWriter) writeService(svc *plan.ServicePlan) {
 	}
 
 	w.writeSkipComments(svc)
-
-	switch w.cfg.ClientStyle {
-	case config.ClientStyleFunctions:
-		w.writeFunctionService(generated)
-	default:
-		w.writeFactoryService(svc, generated)
-	}
+	w.writeClassService(svc, generated)
 }
 
 type methodBinding struct {
@@ -127,82 +117,44 @@ func (w *clientWriter) writeQuerySkipComments(mb methodBinding) {
 	}
 }
 
-// writeFactoryService renders an interface plus a factory returning an object
-// literal. The factory is the default shape: it keeps the injected transport out
-// of every call site and still produces tree-shakeable methods.
-func (w *clientWriter) writeFactoryService(svc *plan.ServicePlan, methods []methodBinding) {
-	iface := svc.Name
+// writeClassService renders one exported service class. The constructor stores
+// the injected transport; each method calls it through this.send.
+func (w *clientWriter) writeClassService(svc *plan.ServicePlan, methods []methodBinding) {
+	transport := serviceTransportType(methods)
 	if doc := w.doc(svc.Comment, 0); doc != "" {
 		w.body.PVerbatim(doc)
 	}
-	w.body.P("export interface %s {", iface)
+	w.body.P("export class %s {", svc.Name)
 	w.body.Indent(func() {
+		w.body.P("private readonly send: %s;", transport)
+		w.body.P("")
+		w.body.P("constructor(send: %s) {", transport)
+		w.body.Indent(func() {
+			w.body.P("this.send = send;")
+		})
+		w.body.P("}")
 		for _, mb := range methods {
+			w.body.P("")
 			w.writeQuerySkipComments(mb)
 			if doc := w.doc(mb.method.Comment, w.body.Depth()); doc != "" {
 				w.body.PVerbatim(doc)
 			}
-			w.body.P("%s(%s): %s;",
-				mb.binding.ClientName,
-				w.methodParams(mb.method, mb.binding, false),
-				w.returnType(mb.method, mb.binding))
-		}
-	})
-	w.body.P("}")
-	w.body.P("")
-	w.body.P("export function %s(send: %s): %s {", svc.FactoryName, serviceTransportType(methods), iface)
-	w.body.Indent(func() {
-		w.body.P("return {")
-		w.body.Indent(func() {
-			for _, mb := range methods {
-				if doc := w.doc(mb.method.Comment, w.body.Depth()); doc != "" {
-					w.body.PVerbatim(doc)
-				}
-				prefix := ""
-				if streamKindFor(mb.method) == streamNone {
-					prefix = "async "
-				}
-				w.body.P("%s%s(%s): %s {",
-					prefix,
-					mb.binding.ClientName,
-					w.methodParams(mb.method, mb.binding, false),
-					w.returnType(mb.method, mb.binding))
-				w.body.Indent(func() {
-					w.writeMethodBody(mb)
-				})
-				w.body.P("},")
+			prefix := ""
+			if streamKindFor(mb.method) == streamNone {
+				prefix = "async "
 			}
-		})
-		w.body.P("};")
+			w.body.P("%s%s(%s): %s {",
+				prefix,
+				mb.binding.ClientName,
+				w.methodParams(mb.method, mb.binding),
+				w.returnType(mb.method, mb.binding))
+			w.body.Indent(func() {
+				w.writeMethodBody(mb)
+			})
+			w.body.P("}")
+		}
 	})
 	w.body.P("}")
-}
-
-// writeFunctionService renders one exported function per binding. The transport
-// is the first parameter, since there is no factory to receive it.
-func (w *clientWriter) writeFunctionService(methods []methodBinding) {
-	for i, mb := range methods {
-		if i > 0 {
-			w.body.P("")
-		}
-		w.writeQuerySkipComments(mb)
-		if doc := w.doc(mb.method.Comment, 0); doc != "" {
-			w.body.PVerbatim(doc)
-		}
-		prefix := "export function "
-		if streamKindFor(mb.method) == streamNone {
-			prefix = "export async function "
-		}
-		w.body.P("%s%s(%s): %s {",
-			prefix,
-			mb.binding.ClientName,
-			w.methodParams(mb.method, mb.binding, true),
-			w.returnType(mb.method, mb.binding))
-		w.body.Indent(func() {
-			w.writeMethodBody(mb)
-		})
-		w.body.P("}")
-	}
 }
 
 type streamKind int
@@ -226,11 +178,8 @@ func streamKindFor(m *plan.MethodPlan) streamKind {
 // methodParams renders the parameter list. Streaming methods return a stream
 // handle synchronously; a bidi method without path variables, query fields or a
 // body needs no request argument because messages are sent on the stream.
-func (w *clientWriter) methodParams(m *plan.MethodPlan, b *plan.BindingPlan, withSend bool) string {
+func (w *clientWriter) methodParams(m *plan.MethodPlan, b *plan.BindingPlan) string {
 	var parts []string
-	if withSend {
-		parts = append(parts, "send: "+transportTypeFor(m))
-	}
 	if w.needsRequest(m, b) {
 		parts = append(parts, "request: "+w.inputType(m))
 	}
@@ -270,18 +219,8 @@ func (w *clientWriter) doc(text string, depth int) string {
 	return codegen.JSDoc(text, strings.Repeat("  ", depth))
 }
 
-// transportTypeFor picks the injected transport contract a binding needs: a
-// streaming method calls serverStream or duplexStream, which only
-// StreamingHttpRequest declares.
-func transportTypeFor(m *plan.MethodPlan) string {
-	if streamKindFor(m) != streamNone {
-		return "StreamingHttpRequest"
-	}
-	return "HttpRequest"
-}
-
-// serviceTransportType widens a factory's transport parameter when any method
-// in that service streams.
+// serviceTransportType widens the class constructor's transport type when any
+// method in that service streams.
 func serviceTransportType(methods []methodBinding) string {
 	for _, mb := range methods {
 		if streamKindFor(mb.method) != streamNone {
@@ -439,7 +378,7 @@ func (w *clientWriter) writeQueryField(qf *plan.QueryFieldPlan) {
 
 // writeRequest emits the unary transport call.
 func (w *clientWriter) writeRequest(b *plan.BindingPlan, responseType string) {
-	w.body.P("return send<%s>({", responseType)
+	w.body.P("return this.send<%s>({", responseType)
 	w.body.Indent(func() {
 		w.writeRequestFields(b)
 	})
@@ -449,7 +388,7 @@ func (w *clientWriter) writeRequest(b *plan.BindingPlan, responseType string) {
 // writeStreamRequest emits the streaming transport call. method is serverStream
 // or duplexStream; typeArgs are the stream type arguments.
 func (w *clientWriter) writeStreamRequest(b *plan.BindingPlan, method string, typeArgs ...string) {
-	w.body.P("return send.%s<%s>({", method, strings.Join(typeArgs, ", "))
+	w.body.P("return this.send.%s<%s>({", method, strings.Join(typeArgs, ", "))
 	w.body.Indent(func() {
 		w.writeRequestFields(b)
 	})

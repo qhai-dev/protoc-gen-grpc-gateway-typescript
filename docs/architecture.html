@@ -588,7 +588,7 @@
       <div class="table-wrap" style="margin-top:12px">
         <table>
           <tbody>
-            <tr><td><code>options.go</code></td><td><code>Options</code>、<code>Default</code>、<code>Parse</code>、<code>Set</code>、<code>Validate</code> 和具名模式常量；import 扩展名、<code>use_proto_names</code>、<code>long_type</code>、<code>enum_style</code>、<code>oneof_style</code>、<code>client_style</code>、<code>M</code> 映射等全部字段。</td></tr>
+            <tr><td><code>options.go</code></td><td><code>Options</code>、<code>Default</code>、<code>Parse</code>、<code>Set</code>、<code>Validate</code> 和具名模式常量；import 扩展名、<code>use_proto_names</code>、<code>long_type</code>、<code>enum_style</code>、<code>oneof_style</code>、<code>M</code> 映射等全部字段。</td></tr>
           </tbody>
         </table>
       </div>
@@ -633,7 +633,7 @@
         <table>
           <tbody>
             <tr><td><code>file.go</code></td><td><code>OutputFile</code>、<code>ImportPath</code>、<code>ImportAlias</code>、<code>SkipProto</code>、<code>Header</code>。</td></tr>
-            <tr><td><code>naming.go</code></td><td><code>FieldName</code>、<code>TypeName</code>、<code>FactoryName</code>。</td></tr>
+            <tr><td><code>naming.go</code></td><td><code>FieldName</code>、<code>TypeName</code>。</td></tr>
             <tr><td><code>options.go</code></td><td><code>ContractVersion</code> 常量。</td></tr>
           </tbody>
         </table>
@@ -754,7 +754,7 @@
           <tbody>
             <tr><td><code>pipeline.go</code></td><td><code>GenerateAll</code>：建模型、建计划、逐文件渲染、按计划写入 helper 段、检测重复输出名。</td></tr>
             <tr><td><code>types.go</code></td><td><code>TypesGenerator</code>：按 <code>FilePlan.Declarations</code> 顺序渲染 enum 三种风格、message 的 flat / oneof union 形式、JSDoc；把计划里的 import 交给输出文件。</td></tr>
-            <tr><td><code>client.go</code></td><td><code>ClientGenerator</code>：factory / functions、URL 拼接（直接消费已解析的 <code>BindingPlan.Segments</code>）、<code>URLSearchParams</code>、body、<code>response_body</code> 与跳过的 query 字段注释。</td></tr>
+            <tr><td><code>client.go</code></td><td><code>ClientGenerator</code>：service class、URL 拼接（直接消费已解析的 <code>BindingPlan.Segments</code>）、<code>URLSearchParams</code>、body、<code>response_body</code> 与跳过的 query 字段注释。</td></tr>
             <tr><td><code>typeref.go</code></td><td><code>Renderer</code>：把 <code>model.Type</code> 渲染成 TS 表达式；WKT 内联；跨文件引用使用计划分配的别名。</td></tr>
           </tbody>
         </table>
@@ -956,8 +956,8 @@
     <code>HttpCallOptions</code>，不生成共享 runtime，也不生成 <code>fetch</code>、SSE 或 WebSocket
     传输实现。含 streaming 方法的文件额外声明 <code>ServerStream</code>、<code>DuplexStream</code>
     和继承 <code>HttpRequest</code> 的 <code>StreamingHttpRequest</code>；unary 方法继续接收
-    <code>HttpRequest</code>，streaming 方法及暴露 streaming 方法的 factory 接收
-    <code>StreamingHttpRequest</code>。应用只需要实现一次结构相同的传输函数，就能传给任意 factory。
+    <code>HttpRequest</code>，含 streaming 方法的 service class 在构造函数接收
+    <code>StreamingHttpRequest</code>。应用只需要实现一次结构相同的传输函数，就能传给任意生成的 service class。
     代价是少量重复声明，换来每个文件可独立编译、独立作为 Bazel 输出。
     helper 名与 proto 声明冲突时在生成阶段报错。
   </p>

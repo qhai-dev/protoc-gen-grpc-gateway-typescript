@@ -16,10 +16,9 @@ func repeatedMessageField(name string, number int32, typeName string) *descripto
 	return f
 }
 
-// TestFactoryMethodNamesAreScopedPerService checks that two services in one
-// file can both expose Get without one becoming Get2, while functions style
-// still deduplicates exported names across the module.
-func TestFactoryMethodNamesAreScopedPerService(t *testing.T) {
+// TestClassMethodNamesAreScopedPerService checks that two services in one file
+// can both expose Get without one becoming Get2.
+func TestClassMethodNamesAreScopedPerService(t *testing.T) {
 	file := proto3File("api/v1/thing.proto", "api.v1")
 	file.MessageType = []*descriptorpb.DescriptorProto{
 		message("Req", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
@@ -44,24 +43,13 @@ func TestFactoryMethodNamesAreScopedPerService(t *testing.T) {
 		ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 	}
 
-	factory := generateFromRequest(t, req, "")
-	client := factory["api/v1/thing.pb.gw.ts"]
+	out := generateFromRequest(t, req, "")
+	client := out["api/v1/thing.pb.gw.ts"]
 	if strings.Contains(client, "Get2") {
-		t.Errorf("factory methods are scoped per service and must keep their names:\n%s", client)
+		t.Errorf("class methods are scoped per service and must keep their names:\n%s", client)
 	}
-	if got := strings.Count(client, "Get(request: Req, options?: HttpCallOptions)"); got != 4 {
-		t.Errorf("expected Get in two interfaces and two factories, got %d occurrences:\n%s", got, client)
-	}
-
-	functions := generateFromRequest(t, req, "client_style=functions")
-	functionsClient := functions["api/v1/thing.pb.gw.ts"]
-	for _, want := range []string{
-		"export async function Get(",
-		"export async function Get2(",
-	} {
-		if !strings.Contains(functionsClient, want) {
-			t.Errorf("functions style must deduplicate module exports; missing %q:\n%s", want, functionsClient)
-		}
+	if got := strings.Count(client, "Get(request: Req, options?: HttpCallOptions)"); got != 2 {
+		t.Errorf("expected Get once in each of two classes, got %d occurrences:\n%s", got, client)
 	}
 }
 
@@ -94,12 +82,12 @@ func TestSkippedMethodDoesNotReserveName(t *testing.T) {
 		ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 	}
 
-	out := generateFromRequest(t, req, "client_style=functions")
+	out := generateFromRequest(t, req, "")
 	client := out["api/v1/thing.pb.gw.ts"]
 	if !strings.Contains(client, "// Get not generated: no google.api.http annotation") {
 		t.Errorf("skip comment is missing:\n%s", client)
 	}
-	if !strings.Contains(client, "export async function Get(") {
+	if !strings.Contains(client, "Get(request: Req, options?: HttpCallOptions)") {
 		t.Errorf("the generated Get must keep its name:\n%s", client)
 	}
 	if strings.Contains(client, "Get2") {
@@ -264,17 +252,16 @@ func TestNestedPathThroughWKTIsRejected(t *testing.T) {
 	}
 }
 
-// TestFunctionsMethodNameCollidesWithValueEnum checks that a functions-style
-// export cannot share a value-namespace name with a const or enum declaration.
-func TestFunctionsMethodNameCollidesWithValueEnum(t *testing.T) {
+// TestServiceClassNameCollidesWithHelper checks that a service class name cannot
+// reuse a fixed generated helper name.
+func TestServiceClassNameCollidesWithHelper(t *testing.T) {
 	file := proto3File("api/v1/thing.proto", "api.v1")
-	file.EnumType = []*descriptorpb.EnumDescriptorProto{enumDecl("GetThing", "GET_THING_UNSPECIFIED")}
 	file.MessageType = []*descriptorpb.DescriptorProto{
 		message("Req", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
-		message("Res", enumField("kind", 1, ".api.v1.GetThing")),
+		message("Res", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
 	}
 	file.Service = []*descriptorpb.ServiceDescriptorProto{{
-		Name: proto.String("ThingService"),
+		Name: proto.String("HttpRequest"),
 		Method: []*descriptorpb.MethodDescriptorProto{
 			methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule("/v1/things")),
 		},
@@ -284,14 +271,9 @@ func TestFunctionsMethodNameCollidesWithValueEnum(t *testing.T) {
 		ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 	}
 
-	for _, style := range []string{"enum", "const"} {
-		t.Run(style, func(t *testing.T) {
-			resp := runRequest(t, req, "client_style=functions,enum_style="+style, nil)
-			got := resp.GetError()
-			if !strings.Contains(got, "collides with enum") {
-				t.Fatalf("expected a value-name collision error, got %q", got)
-			}
-		})
+	resp := runRequest(t, req, "", nil)
+	if got := resp.GetError(); !strings.Contains(got, "collides with a generated helper") {
+		t.Fatalf("expected a helper-name collision error, got %q", got)
 	}
 }
 

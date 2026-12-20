@@ -107,8 +107,9 @@ func QueryEncoder(e QueryEncode) string {
 //
 // The three declarations live in every generated .pb.gw.ts rather than in a
 // shared runtime module: each file is then self-contained, and an application
-// can implement HttpRequest once and pass it to any factory. The transport is
-// deliberately injected; the generator never emits a runtime implementation.
+// can implement HttpRequest once and pass it to any generated service class.
+// The transport is deliberately injected; the generator never emits a runtime
+// implementation.
 func WriteTransportTypes(f *File) {
 	writeRequestOptionTypes(f)
 	f.P("")

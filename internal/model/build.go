@@ -88,20 +88,14 @@ func (b *Builder) Build(gen *protogen.Plugin) (*Model, error) {
 	// Pass 3: fill in fields for generated files only.
 	for _, file := range b.model.Files {
 		b.resolveFile(file)
-		if b.cfg.ClientStyle == config.ClientStyleNone {
-			continue
-		}
 		if err := b.resolveServices(file); err != nil {
 			return nil, err
 		}
 	}
 
-	// With a client enabled, emit only the declarations reachable from generated
-	// HTTP methods. client_style=none keeps the types-only contract and emits
-	// every declaration in the file.
-	if b.cfg.ClientStyle != config.ClientStyleNone {
-		b.retainReachable()
-	}
+	// Emit only the declarations reachable from generated HTTP methods. Files
+	// with no services keep every declaration as shared type modules.
+	b.retainReachable()
 
 	if err := b.checkNameCollisions(); err != nil {
 		return nil, err
@@ -306,13 +300,11 @@ func (b *Builder) resolveSingular(fd protoreflect.FieldDescriptor) *Type {
 func (b *Builder) resolveServices(file *File) error {
 	for _, ps := range file.proto.Services {
 		svc := &Service{
-			Name:        string(ps.Desc.Name()),
-			Comment:     string(ps.Comments.Leading),
-			FactoryName: naming.FactoryName(string(ps.Desc.Name())),
+			Name:    string(ps.Desc.Name()),
+			Comment: string(ps.Comments.Leading),
 		}
 		emitted := func() bool { return b.serviceEmitted(svc) }
 		b.reserve(file, svc.Name, ps.Desc.FullName(), emitted)
-		b.reserve(file, svc.FactoryName, ps.Desc.FullName(), emitted)
 		for _, pm := range ps.Methods {
 			m, err := b.buildMethod(pm)
 			if err != nil {
@@ -325,13 +317,9 @@ func (b *Builder) resolveServices(file *File) error {
 	return nil
 }
 
-// serviceEmitted reports whether the factory client renders a service interface
-// and factory for svc. A service with no generated bindings only leaves skip
-// comments, and client_style=functions/none declares no service-level names.
+// serviceEmitted reports whether the client renders a class for svc. A service
+// with no generated bindings only leaves skip comments and declares no name.
 func (b *Builder) serviceEmitted(svc *Service) bool {
-	if b.cfg.ClientStyle != config.ClientStyleFactory {
-		return false
-	}
 	for _, m := range svc.Methods {
 		if len(m.Bindings) > 0 {
 			return true

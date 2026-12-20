@@ -9,9 +9,6 @@ type Service struct {
 	Name    string
 	Comment string
 	Methods []*Method
-
-	// FactoryName is the generated factory, e.g. createUserService.
-	FactoryName string
 }
 
 // Method is one RPC.

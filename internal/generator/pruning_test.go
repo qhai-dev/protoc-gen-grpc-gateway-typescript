@@ -158,7 +158,7 @@ func TestResponseBodyRetainsOnlyTheUnwrappedType(t *testing.T) {
 	for _, want := range []string{
 		"export type Req = {",
 		"export type Payload = {",
-		"GetPayload(request: Req, options?: HttpCallOptions): Promise<Payload>;",
+		"GetPayload(request: Req, options?: HttpCallOptions): Promise<Payload> {",
 	} {
 		if !strings.Contains(client, want) {
 			t.Errorf("output is missing %q\n%s", want, client)
@@ -226,25 +226,6 @@ func TestReachabilityCrossesGeneratedFiles(t *testing.T) {
 	}
 	if strings.Contains(client, "export type BUnused =") {
 		t.Errorf("unused message in the client file must be pruned\n%s", client)
-	}
-}
-
-// TestClientNoneKeepsEveryDeclaration preserves the types-only contract: with no
-// client, no HTTP rules are parsed and every declared type is emitted.
-func TestClientNoneKeepsEveryDeclaration(t *testing.T) {
-	out := generateFromRequest(t, pruningRequest(t), "client_style=none")
-	types := out["api/v1/thing.pb.gw.ts"]
-	for _, want := range []string{
-		"export type Unused = {",
-		"export type UnusedEnum =",
-		"export type PingReq = {",
-		"export type WatchReq = {",
-		"export type Holder =",
-		"export type Holder_DeadNested = {",
-	} {
-		if !strings.Contains(types, want) {
-			t.Errorf("client_style=none must keep %q\n%s", want, types)
-		}
 	}
 }
 

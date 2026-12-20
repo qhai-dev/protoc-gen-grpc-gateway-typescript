@@ -1,6 +1,6 @@
 # protoc-gen-grpc-gateway-typescript
 
-Generates TypeScript types **and** HTTP client functions from protobuf, using
+Generates TypeScript types **and** HTTP client classes from protobuf, using
 `google.api.http` annotations directly. No OpenAPI document sits in between: the
 proto is the contract, and the generated code is a thin, typed wrapper around
 whatever transport the application injects.
@@ -108,25 +108,25 @@ export type HttpCallOptions = Omit<HttpRequestOptions, "url" | "method" | "body"
 
 export type HttpRequest = <T>(options: HttpRequestOptions) => Promise<T>;
 
-export interface UserService {
-  GetUser(request: GetUserRequest, options?: HttpCallOptions): Promise<User>;
-  UpdateUser(request: UpdateUserRequest, options?: HttpCallOptions): Promise<UpdateUserResponse>;
-}
+export class UserService {
+  private readonly send: HttpRequest;
 
-export function createUserService(send: HttpRequest): UserService {
-  return {
-    async GetUser(request, options) {
-      if (request.id == null) {
-        throw new Error("missing required path parameter: id");
-      }
-      return send<User>({
-        ...options,
-        url: `/v1/users/${encodeURIComponent(String(request.id))}`,
-        method: "GET",
-      });
-    },
-    // ...
-  };
+  constructor(send: HttpRequest) {
+    this.send = send;
+  }
+
+  async GetUser(request: GetUserRequest, options?: HttpCallOptions): Promise<User> {
+    if (request.id == null) {
+      throw new Error("missing required path parameter: id");
+    }
+    return this.send<User>({
+      ...options,
+      url: `/v1/users/${encodeURIComponent(String(request.id))}`,
+      method: "GET",
+    });
+  }
+
+  // ...
 }
 ```
 
@@ -145,7 +145,7 @@ const send: HttpRequest = async <T>(options: HttpRequestOptions): Promise<T> => 
   return (await response.json()) as T;
 };
 
-const users = createUserService(send);
+const users = new UserService(send);
 const user = await users.GetUser({ id: "42" });
 ```
 
@@ -154,8 +154,8 @@ auth, retries, logging, a different HTTP library or a test double are just
 another implementation. A file that generates streaming methods declares
 `HttpRequest` as that same function type and `StreamingHttpRequest` as an
 interface extending it with `serverStream` and `duplexStream`; unary methods keep
-taking `HttpRequest`, while streaming methods and factories that expose one take
-`StreamingHttpRequest`. The transport is still injected and application code
+taking `HttpRequest`, while a service class with streaming methods takes
+`StreamingHttpRequest` in its constructor. The transport is still injected and application code
 supplies it. No shared runtime module is generated or imported; the identical
 type declarations in each generated file are structural and interchangeable. If
 application code wants to name them, it can import `HttpRequest` /
@@ -226,13 +226,20 @@ export interface StreamingHttpRequest extends HttpRequest {
   duplexStream<TIn, TOut>(options: HttpRequestOptions): DuplexStream<TIn, TOut>;
 }
 
-export interface ChatService {
-  Watch(request: WatchRequest, options?: HttpCallOptions): ServerStream<Event>;
-  Chat(request: ChatRequest, options?: HttpCallOptions): DuplexStream<ChatMessage, ChatResponse>;
-}
+export class ChatService {
+  private readonly send: StreamingHttpRequest;
 
-export function createChatService(send: StreamingHttpRequest): ChatService {
-  // ...
+  constructor(send: StreamingHttpRequest) {
+    this.send = send;
+  }
+
+  Watch(request: WatchRequest, options?: HttpCallOptions): ServerStream<Event> {
+    // ...
+  }
+
+  Chat(request: ChatRequest, options?: HttpCallOptions): DuplexStream<ChatMessage, ChatResponse> {
+    // ...
+  }
 }
 ```
 
@@ -262,7 +269,6 @@ Reachability is computed across all files in the request, so a type in another
 generated proto that an HTTP method references stays in that file. Proto files
 with no services are treated as shared type modules and keep every declaration,
 and the types those declarations reference in service files stay there too.
-`client_style=none` also keeps every declaration and does not parse HTTP rules.
 
 A referenced proto that is neither generated in the same request nor mapped with
 `M<proto>=<module>` is a generation error, so the output never imports a file
@@ -291,7 +297,6 @@ set".
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `client_style` | `factory` | `factory`, `functions` or `none` |
 | `additional_bindings` | `methods` | `methods` emits one method per binding; `ignore` keeps only the primary |
 | `strict_http` | `false` | error on an RPC without a `google.api.http` rule, checked before streaming and client-streaming skips |
 | `streaming` | `generate` | `generate` emits server and bidi streaming; `skip` leaves a comment; `error` fails generation |
@@ -303,20 +308,6 @@ set".
 | `oneof_style` | `union` | `union` or `flat` |
 | `emit_comments` | `true` | render proto leading comments as JSDoc |
 | `M<proto>=<module>` | none | map an external proto to a module specifier; overrides the skip list |
-
-`client_style=functions` emits standalone functions whose first parameter is the
-transport:
-
-```ts
-export async function GetUser(
-  send: HttpRequest,
-  request: GetUserRequest,
-  options?: HttpCallOptions,
-): Promise<User>;
-```
-
-`client_style=none` emits types only and does not parse HTTP rules at all, so a
-types-only run cannot fail on an annotation it never uses.
 
 `empty_files=skip` omits protos that declare no messages, enums or services; the
 default `emit` keeps a header-only file so Bazel can declare outputs ahead of
@@ -376,9 +367,9 @@ process exits 0, which is the protocol Buf and protoc expect for input errors.
 Only request/response plumbing failures (stdin unreadable, response
 unwritable) exit non-zero.
 
-With a client enabled, `google.api.http` rules are parsed and validated: an
-invalid path template, an unknown body field or an unresolvable path variable is
-a generation error, not a broken URL at runtime.
+`google.api.http` rules are parsed and validated: an invalid path template, an
+unknown body field or an unresolvable path variable is a generation error, not a
+broken URL at runtime.
 
 ## Tests
 

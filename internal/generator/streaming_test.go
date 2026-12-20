@@ -31,9 +31,8 @@ func TestServerStreamingIsGenerated(t *testing.T) {
 		"export interface DuplexStream<TIn, TOut> extends ServerStream<TOut> {",
 		"serverStream<T>(options: HttpRequestOptions): ServerStream<T>;",
 		"duplexStream<TIn, TOut>(options: HttpRequestOptions): DuplexStream<TIn, TOut>;",
-		"WatchThings(request: Req, options?: HttpCallOptions): ServerStream<Res>;",
 		"WatchThings(request: Req, options?: HttpCallOptions): ServerStream<Res> {",
-		"return send.serverStream<Res>({",
+		"return this.send.serverStream<Res>({",
 		"url: `/v1/things/${encodeURIComponent(String(request.id))}`",
 	} {
 		if !strings.Contains(client, want) {
@@ -58,8 +57,8 @@ func TestBidiStreamingWithBodySendsRequest(t *testing.T) {
 	client := out["api/v1/thing.pb.gw.ts"]
 
 	for _, want := range []string{
-		"Chat(request: Req, options?: HttpCallOptions): DuplexStream<Req, Res>;",
-		"return send.duplexStream<Req, Res>({",
+		"Chat(request: Req, options?: HttpCallOptions): DuplexStream<Req, Res> {",
+		"return this.send.duplexStream<Req, Res>({",
 		"body: request,",
 	} {
 		if !strings.Contains(client, want) {
@@ -93,9 +92,8 @@ func TestBidiStreamingWithoutRequestOmitsRequestParam(t *testing.T) {
 	client := out["api/v1/chat.pb.gw.ts"]
 
 	for _, want := range []string{
-		"Chat(options?: HttpCallOptions): DuplexStream<Req, Res>;",
 		"Chat(options?: HttpCallOptions): DuplexStream<Req, Res> {",
-		"return send.duplexStream<Req, Res>({",
+		"return this.send.duplexStream<Req, Res>({",
 	} {
 		if !strings.Contains(client, want) {
 			t.Errorf("client is missing %q\n%s", want, client)
@@ -171,32 +169,9 @@ func TestStreamingSkipSkipsServerStream(t *testing.T) {
 	}
 }
 
-// TestFunctionsStyleStreaming checks that functions style puts the transport
-// first and still returns a stream handle synchronously.
-func TestFunctionsStyleStreaming(t *testing.T) {
-	method := methodWithRule("WatchThings", "api.v1.Req", "api.v1.Res", getRule("/v1/things/{id}"))
-	method.ServerStreaming = proto.Bool(true)
-
-	out := generateFromRequest(t, serviceRequest(method), "client_style=functions")
-	client := out["api/v1/thing.pb.gw.ts"]
-
-	for _, want := range []string{
-		"export interface StreamingHttpRequest extends HttpRequest {",
-		"export function WatchThings(send: StreamingHttpRequest, request: Req, options?: HttpCallOptions): ServerStream<Res> {",
-		"return send.serverStream<Res>({",
-	} {
-		if !strings.Contains(client, want) {
-			t.Errorf("client is missing %q\n%s", want, client)
-		}
-	}
-	if strings.Contains(client, "export async function WatchThings") {
-		t.Errorf("streaming function must not be async\n%s", client)
-	}
-}
-
-// TestFactoryStreamingUsesStreamingTransport checks that a factory whose
-// service has a streaming method requires the streaming transport contract.
-func TestFactoryStreamingUsesStreamingTransport(t *testing.T) {
+// TestClassStreamingUsesStreamingTransport checks that a class whose service
+// has a streaming method requires the streaming transport contract.
+func TestClassStreamingUsesStreamingTransport(t *testing.T) {
 	method := methodWithRule("WatchThings", "api.v1.Req", "api.v1.Res", getRule("/v1/things/{id}"))
 	method.ServerStreaming = proto.Bool(true)
 
@@ -205,27 +180,10 @@ func TestFactoryStreamingUsesStreamingTransport(t *testing.T) {
 	for _, want := range []string{
 		"export type HttpRequest = <T>(options: HttpRequestOptions) => Promise<T>;",
 		"export interface StreamingHttpRequest extends HttpRequest {",
-		"export function createThingService(send: StreamingHttpRequest): ThingService {",
-	} {
-		if !strings.Contains(client, want) {
-			t.Errorf("client is missing %q\n%s", want, client)
-		}
-	}
-}
-
-// TestFunctionsStyleTransportPerMethod checks that unary functions keep the
-// narrow HttpRequest parameter while streaming functions require the wider
-// StreamingHttpRequest.
-func TestFunctionsStyleTransportPerMethod(t *testing.T) {
-	unary := methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule("/v1/things/{id}"))
-	streaming := methodWithRule("WatchThings", "api.v1.Req", "api.v1.Res", getRule("/v1/watch/{id}"))
-	streaming.ServerStreaming = proto.Bool(true)
-
-	out := generateFromRequest(t, serviceRequest(unary, streaming), "client_style=functions")
-	client := out["api/v1/thing.pb.gw.ts"]
-	for _, want := range []string{
-		"export async function GetThing(send: HttpRequest, request: Req, options?: HttpCallOptions): Promise<Res> {",
-		"export function WatchThings(send: StreamingHttpRequest, request: Req, options?: HttpCallOptions): ServerStream<Res> {",
+		"export class ThingService {",
+		"private readonly send: StreamingHttpRequest;",
+		"constructor(send: StreamingHttpRequest) {",
+		"this.send = send;",
 	} {
 		if !strings.Contains(client, want) {
 			t.Errorf("client is missing %q\n%s", want, client)

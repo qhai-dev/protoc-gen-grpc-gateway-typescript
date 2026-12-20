@@ -1,9 +1,7 @@
 # 客户端形态设计：函数式（顶层函数 + 显式注入 send）
 
-> 状态：设计讨论稿，未改代码。
-> 范围：`client_style=functions` 的客户端形态，以及它与依赖注入、tree-shaking 的关系。
-> 现有 `createXxxService(send)` factory 形态可视为闭包式函数写法，但它的对象字面量
-> 会阻止按方法 tree-shaking；本设计讨论的是顶层导出函数形态。
+> 状态：已废弃，仅保留为历史设计记录。`client_style=functions` 和 `client_style` 参数已从生成器移除，当前唯一客户端形态是 class（见 `docs/client-style-class.md`）。
+> 范围：曾评估过的顶层函数形态，以及它与依赖注入、tree-shaking 的关系。
 
 ## 1. 目标与约束
 
@@ -151,8 +149,7 @@ const users = {
 
 ## 4. 与当前架构的映射
 
-当前 B+ 流水线是 `model → plan → generator → codegen`。`client_style=functions` 已经存在，
-本设计将其明确为 tree-shaking 优先的正式形态：
+当前 B+ 流水线是 `model → plan → generator → codegen`。函数式形态曾实现为 `client_style=functions`，现已随 `client_style` 参数一起移除；以下映射表仅用于记录历史设计：
 
 | 层 | 变化 |
 | --- | --- |
@@ -175,7 +172,6 @@ const users = {
    输出一个顶层 `export async function`
 
 没有生成方法的 service 只留下注释和跳过原因，不生成函数。
-`client_style=none` 仍只生成类型，不解析 HTTP 规则。
 
 ## 5. Tree-shaking 分析
 

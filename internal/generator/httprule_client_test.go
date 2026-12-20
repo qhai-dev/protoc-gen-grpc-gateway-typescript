@@ -224,14 +224,3 @@ func TestReservedNameCollisionFails(t *testing.T) {
 	}
 }
 
-// TestClientNoneIgnoresBadHTTPRules keeps the types-only escape hatch free of
-// annotation validation.
-func TestClientNoneIgnoresBadHTTPRules(t *testing.T) {
-	// An empty path is invalid, but client_style=none never parses it.
-	method := methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule(""))
-
-	resp := runRequest(t, serviceRequest(method), "client_style=none", nil)
-	if got := resp.GetError(); got != "" {
-		t.Fatalf("client_style=none must not validate HTTP rules, got %q", got)
-	}
-}

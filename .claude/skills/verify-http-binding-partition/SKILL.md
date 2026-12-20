@@ -59,7 +59,7 @@ If a new spelling bug appears, do not weaken `checkPartition` or drop the cases 
 
 ## Out of scope and assumptions
 
-- One fixed request/response message shape and one GET method per request; `additional_bindings`, `response_body`, `streaming`, `strict_http` and `client_style` are not fuzzed.
+- One fixed request/response message shape and one GET method per request; `additional_bindings`, `response_body`, `streaming` and `strict_http` are not fuzzed.
 - The synthetic descriptor has no recursive message cycles; `collect`'s cycle protection is not exercised.
 - Only query-vs-path/body partition is verified. Path-vs-body overlap is legitimate (`UpdateBook`: path `{book.name=...}`, body `book`) and is not a violation. Query key uniqueness and TypeScript rendering correctness are separate properties.
 - Fuzzing is time-bounded and input-driven; it does not prove the property for all descriptor graphs.

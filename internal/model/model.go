@@ -27,7 +27,7 @@ type File struct {
 	Services []*Service
 
 	// retainedMessages and retainedEnums hold the declarations that will be
-	// emitted. They are nil when the model was not pruned (client_style=none or a
+	// emitted. They are nil for a file that was not pruned (no services or a
 	// hand-built model), in which case every declaration is kept.
 	retainedMessages map[protoreflect.FullName]bool
 	retainedEnums    map[protoreflect.FullName]bool

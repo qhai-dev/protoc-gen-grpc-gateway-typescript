@@ -28,8 +28,8 @@ Preconditions:
 - **Write the driver.** Create `$RUN/driver.ts`:
 
 ```ts
-import { createBookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
-import { createShelfAdminService } from "./proto/bookstore/v1/admin.pb.gw.js";
+import { BookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
+import { ShelfAdminService } from "./proto/bookstore/v1/admin.pb.gw.js";
 import type { HttpRequest, HttpRequestOptions } from "./proto/bookstore/v1/bookstore.pb.gw.js";
 
 const calls: Array<Pick<HttpRequestOptions, "method" | "url" | "body">> = [];
@@ -37,8 +37,8 @@ const send: HttpRequest = async <T>(options: HttpRequestOptions): Promise<T> => 
   calls.push({ method: options.method, url: options.url, body: options.body });
   return {} as T;
 };
-const bookstore = createBookstoreService(send);
-const admin = createShelfAdminService(send);
+const bookstore = new BookstoreService(send);
+const admin = new ShelfAdminService(send);
 
 await bookstore.GetLegacyShelf({});
 await bookstore.CreateBook({ shelf: "shelves/1", book: { title: "New" } });

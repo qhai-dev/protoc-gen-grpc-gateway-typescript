@@ -7,12 +7,9 @@ import (
 
 func TestParseAppliesParametersAndMappings(t *testing.T) {
 	o := Default()
-	err := o.Parse("client_style=functions,long_type=number,Mfoo.proto=@acme/foo;x,streaming=skip")
+	err := o.Parse("long_type=number,Mfoo.proto=@acme/foo;x,streaming=skip")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
-	}
-	if o.ClientStyle != ClientStyleFunctions {
-		t.Errorf("ClientStyle = %q", o.ClientStyle)
 	}
 	if o.LongType != LongTypeNumber {
 		t.Errorf("LongType = %q", o.LongType)
@@ -25,6 +22,13 @@ func TestParseAppliesParametersAndMappings(t *testing.T) {
 	}
 	if err := o.Validate(); err != nil {
 		t.Errorf("Validate: %v", err)
+	}
+}
+
+func TestParseRejectsClientStyleParameter(t *testing.T) {
+	err := Default().Parse("client_style=functions")
+	if err == nil || !strings.Contains(err.Error(), "unknown parameter") {
+		t.Fatalf("expected client_style to be an unknown parameter, got %v", err)
 	}
 }
 
@@ -60,14 +64,11 @@ func TestParseResetsSeenBetweenCalls(t *testing.T) {
 
 func TestParseResetsAllFieldsToDefaults(t *testing.T) {
 	o := Default()
-	if err := o.Parse("client_style=functions,long_type=number,enum_style=enum,Mfoo.proto=@acme/a"); err != nil {
+	if err := o.Parse("long_type=number,enum_style=enum,Mfoo.proto=@acme/a"); err != nil {
 		t.Fatalf("first Parse: %v", err)
 	}
 	if err := o.Parse("streaming=skip"); err != nil {
 		t.Fatalf("second Parse: %v", err)
-	}
-	if o.ClientStyle != ClientStyleFactory {
-		t.Errorf("ClientStyle = %q, want default factory", o.ClientStyle)
 	}
 	if o.LongType != LongTypeString {
 		t.Errorf("LongType = %q, want default string", o.LongType)
@@ -85,14 +86,14 @@ func TestParseResetsAllFieldsToDefaults(t *testing.T) {
 
 func TestParseFailureLeavesPreviousState(t *testing.T) {
 	o := Default()
-	if err := o.Parse("client_style=functions,Mfoo.proto=@acme/a"); err != nil {
+	if err := o.Parse("long_type=number,Mfoo.proto=@acme/a"); err != nil {
 		t.Fatalf("first Parse: %v", err)
 	}
 	if err := o.Parse("streaming=skip,strict_http=maybe"); err == nil {
 		t.Fatal("expected a parse error")
 	}
-	if o.ClientStyle != ClientStyleFunctions {
-		t.Errorf("ClientStyle = %q, want the previous functions value", o.ClientStyle)
+	if o.LongType != LongTypeNumber {
+		t.Errorf("LongType = %q, want the previous number value", o.LongType)
 	}
 	if o.Streaming != StreamingGenerate {
 		t.Errorf("Streaming = %q, failed Parse must not apply earlier parameters", o.Streaming)
