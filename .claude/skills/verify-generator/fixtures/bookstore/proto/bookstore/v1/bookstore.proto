@@ -1,0 +1,211 @@
+syntax = "proto3";
+
+package bookstore.v1;
+
+import "bookstore/v1/types.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/field_mask.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+// BookstoreService is the public read/write API.
+service BookstoreService {
+  // GetShelf returns one shelf. The shelf id is a single path segment.
+  rpc GetShelf(GetShelfRequest) returns (Shelf) {
+    option (google.api.http) = {
+      get: "/v1/shelves/{shelf}"
+    };
+  }
+
+  // GetLegacyShelf uses a fixed sub-template: the URL segment is always
+  // "legacy", so the request value is neither sent nor required.
+  rpc GetLegacyShelf(GetLegacyShelfRequest) returns (Shelf) {
+    option (google.api.http) = {
+      get: "/v1/{shelf=legacy}/shelf"
+    };
+  }
+
+  // ListBooks pages through a shelf. Every field not bound by the path is a
+  // query parameter.
+  rpc ListBooks(ListBooksRequest) returns (ListBooksResponse) {
+    option (google.api.http) = {
+      get: "/v1/shelves/{shelf}/books"
+    };
+  }
+
+  // GetBook looks a book up by shelf/id, or by ISBN. The additional binding
+  // becomes getBookBinding2 and derives its own query parameters.
+  rpc GetBook(GetBookRequest) returns (GetBookResponse) {
+    option (google.api.http) = {
+      get: "/v1/shelves/{shelf}/books/{book_id}"
+      response_body: "book"
+      additional_bindings: {
+        get: "/v1/isbn/{isbn}"
+        response_body: "book"
+      }
+    };
+  }
+
+  // CreateBook sends only the book field as the body.
+  rpc CreateBook(CreateBookRequest) returns (Book) {
+    option (google.api.http) = {
+      post: "/v1/shelves/{shelf}/books"
+      body: "book"
+    };
+  }
+
+  // UpdateBook binds a nested, multi-segment path variable and sends the book
+  // as the body; update_mask is the only query parameter.
+  rpc UpdateBook(UpdateBookRequest) returns (Book) {
+    option (google.api.http) = {
+      patch: "/v1/{book.name=shelves/*/books/*}"
+      body: "book"
+    };
+  }
+
+  // MoveBook is a custom verb on a multi-segment resource name, with a nested
+  // message as the body.
+  rpc MoveBook(MoveBookRequest) returns (Book) {
+    option (google.api.http) = {
+      post: "/v1/{name=shelves/*/books/*}:move"
+      body: "destination"
+    };
+  }
+
+  // SearchBooks searches across shelves; the query is a path suffix.
+  rpc SearchBooks(SearchBooksRequest) returns (ListBooksResponse) {
+    option (google.api.http) = {
+      get: "/v1/books:search"
+    };
+  }
+
+  // GetShelfStats returns a google.protobuf.Struct, which is inlined as a JSON
+  // value in the generated TypeScript.
+  rpc GetShelfStats(GetShelfStatsRequest) returns (google.protobuf.Struct) {
+    option (google.api.http) = {
+      get: "/v1/shelves/{shelf}/stats"
+    };
+  }
+
+  // WatchBooks is server streaming. v1 skips it and leaves a comment.
+  rpc WatchBooks(WatchBooksRequest) returns (stream Book);
+
+  // Ping has no HTTP rule. v1 skips it and leaves a comment.
+  rpc Ping(PingRequest) returns (PingResponse);
+}
+
+// GetShelfRequest identifies a shelf.
+message GetShelfRequest {
+  // shelf is the shelf id or resource name.
+  string shelf = 1;
+}
+
+// GetLegacyShelfRequest is bound to the fixed "legacy" segment.
+message GetLegacyShelfRequest {
+  // shelf is ignored; the route fixes the segment to "legacy".
+  string shelf = 1;
+}
+
+// ListBooksRequest filters and pages a shelf.
+message ListBooksRequest {
+  // shelf is the shelf whose books to list.
+  string shelf = 1;
+  // page_size is the maximum number of books to return.
+  int32 page_size = 2;
+  // page_token continues a previous listing.
+  string page_token = 3;
+  // filter narrows the books returned.
+  BookFilter filter = 4;
+  // order_by lists sort keys, such as "title".
+  repeated string order_by = 5;
+  // labels filters by label key/value.
+  map<string, string> labels = 6;
+  // include_out_of_stock includes borrowed books when true.
+  bool include_out_of_stock = 7;
+  // min_units is the minimum number of units in stock.
+  int64 min_units = 8;
+  // updated_after filters by last update time.
+  google.protobuf.Timestamp updated_after = 9;
+}
+
+// ListBooksResponse pages books.
+message ListBooksResponse {
+  // books is the current page.
+  repeated Book books = 1;
+  // next_page_token is empty on the last page.
+  string next_page_token = 2;
+}
+
+// GetBookRequest identifies a book by shelf/id or by ISBN.
+message GetBookRequest {
+  // shelf is the shelf id; required by the primary binding.
+  string shelf = 1;
+  // book_id is the book id within the shelf.
+  string book_id = 2;
+  // isbn looks the book up by ISBN in the additional binding.
+  string isbn = 3;
+}
+
+// GetBookResponse wraps the book so response_body can select it.
+message GetBookResponse {
+  // book is the response body selected by response_body.
+  Book book = 1;
+}
+
+// CreateBookRequest creates a book on a shelf.
+message CreateBookRequest {
+  // shelf is the shelf to add the book to.
+  string shelf = 1;
+  // book is the book to create.
+  Book book = 2;
+}
+
+// UpdateBookRequest patches a book.
+message UpdateBookRequest {
+  // book is the book to update; its name is the path variable.
+  Book book = 1;
+  // update_mask selects the fields to change.
+  google.protobuf.FieldMask update_mask = 2;
+}
+
+// MoveBookRequest moves a book to another shelf.
+message MoveBookRequest {
+  // name is the book resource name.
+  string name = 1;
+  // destination is the shelf and resource name to move to.
+  Book destination = 2;
+}
+
+// SearchBooksRequest searches all shelves.
+message SearchBooksRequest {
+  // query is the free-text search.
+  string query = 1;
+  // filter narrows the results.
+  BookFilter filter = 2;
+  // page_size is the maximum number of books to return.
+  int32 page_size = 3;
+}
+
+// GetShelfStatsRequest identifies a shelf.
+message GetShelfStatsRequest {
+  // shelf is the shelf whose stats to return.
+  string shelf = 1;
+}
+
+// WatchBooksRequest identifies a shelf to watch.
+message WatchBooksRequest {
+  // shelf is the shelf to watch.
+  string shelf = 1;
+}
+
+// PingRequest is a liveness probe without an HTTP rule.
+message PingRequest {
+  // message is the probe payload.
+  string message = 1;
+}
+
+// PingResponse is the probe response.
+message PingResponse {
+  // message is the probe result.
+  string message = 1;
+}

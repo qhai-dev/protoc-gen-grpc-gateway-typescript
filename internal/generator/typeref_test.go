@@ -8,12 +8,24 @@ import (
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/plan"
 )
 
-// TestUnknownEnumRendersAsUnknown is the §4.1 regression guard: a failed lookup
-// used to render as `null`, which is a valid but wrong type.
-func TestUnknownEnumRendersAsUnknown(t *testing.T) {
+// TestUnknownEnumIsAnError is the §4.1 regression guard: a failed lookup used to
+// render as `null`, then as `unknown`; both are valid but wrong types.
+func TestUnknownEnumIsAnError(t *testing.T) {
 	r := NewRenderer(config.Default(), &plan.FilePlan{}, nil)
-	if got := r.Enum(nil); got != "unknown" {
-		t.Errorf("Enum(nil) = %q, want unknown", got)
+	if got, err := r.enum(nil); err == nil {
+		t.Fatalf("enum(nil) = %q, want an error", got)
+	}
+}
+
+// TestUnresolvedTypeIsAnError keeps the renderer from widening a broken model to
+// `unknown`.
+func TestUnresolvedTypeIsAnError(t *testing.T) {
+	r := NewRenderer(config.Default(), &plan.FilePlan{}, nil)
+	if got, err := r.Base(nil); err == nil {
+		t.Fatalf("Base(nil) = %q, want an error", got)
+	}
+	if got, err := r.Base(&model.Type{}); err == nil {
+		t.Fatalf("Base(zero type) = %q, want an error", got)
 	}
 }
 
@@ -22,7 +34,11 @@ func TestUnknownEnumRendersAsUnknown(t *testing.T) {
 func TestNullValueEnumRendersAsNull(t *testing.T) {
 	r := NewRenderer(config.Default(), &plan.FilePlan{}, nil)
 	e := &model.Enum{FullName: "google.protobuf.NullValue", TSName: "NullValue"}
-	if got := r.Enum(e); got != "null" {
-		t.Errorf("Enum(NullValue) = %q, want null", got)
+	got, err := r.enum(e)
+	if err != nil {
+		t.Fatalf("enum(NullValue): %v", err)
+	}
+	if got != "null" {
+		t.Errorf("enum(NullValue) = %q, want null", got)
 	}
 }

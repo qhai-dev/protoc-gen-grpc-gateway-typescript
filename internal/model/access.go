@@ -1,7 +1,6 @@
 package model
 
 import (
-
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/naming"
@@ -38,4 +37,3 @@ func (b *Builder) ResolveAccess(msg protoreflect.MessageDescriptor, path []strin
 	acc.Map = last.IsMap()
 	return acc, nil
 }
-

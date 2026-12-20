@@ -49,7 +49,7 @@ func TestParseTemplateDoubleStar(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseTemplate: %v", err)
 	}
-	if !tmpl.HasMultiSegVariable() {
+	if !tmpl.Variables()[0].MultiSeg {
 		t.Error("** must be multi-segment")
 	}
 }

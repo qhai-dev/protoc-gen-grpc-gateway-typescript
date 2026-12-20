@@ -1,9 +1,12 @@
 package generator_test
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/pluginpb"
 )
@@ -24,6 +27,12 @@ func twoFileRequest(t *testing.T) *pluginpb.CodeGeneratorRequest {
 	b.MessageType = []*descriptorpb.DescriptorProto{
 		message("B", messageField("a", 1, ".dual.v1.A")),
 	}
+	b.Service = []*descriptorpb.ServiceDescriptorProto{{
+		Name: proto.String("BService"),
+		Method: []*descriptorpb.MethodDescriptorProto{
+			methodWithRule("GetB", "dual.v1.B", "dual.v1.B", getRule("/v1/b")),
+		},
+	}}
 
 	return &pluginpb.CodeGeneratorRequest{
 		FileToGenerate: []string{"dual/v1/a.proto", "dual/v1/b.proto"},
@@ -84,9 +93,5 @@ func TestModuleMapDropsGoPackageName(t *testing.T) {
 }
 
 func keys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	return out
+	return slices.Sorted(maps.Keys(m))
 }

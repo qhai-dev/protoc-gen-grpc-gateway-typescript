@@ -88,3 +88,42 @@ func TestHandleDeclaresEditionsOnSuccess(t *testing.T) {
 		t.Errorf("synthetic M entries leaked into ModuleMap: %v", c.ModuleMap)
 	}
 }
+
+func TestHandleDoesNotMutateRequest(t *testing.T) {
+	req := minimalRequest("long_type=number")
+	original := req.GetParameter()
+
+	first := config.Default()
+	if resp := plugin.Handle(req, first, noopGenerate); resp.GetError() != "" {
+		t.Fatalf("first Handle: %s", resp.GetError())
+	}
+	if req.GetParameter() != original {
+		t.Errorf("Handle mutated request parameter to %q", req.GetParameter())
+	}
+
+	// Reusing the same request must parse only the user's parameter, never the
+	// synthetic M entries added for protogen.
+	second := config.Default()
+	if resp := plugin.Handle(req, second, noopGenerate); resp.GetError() != "" {
+		t.Fatalf("second Handle: %s", resp.GetError())
+	}
+	if second.LongType != config.LongTypeNumber {
+		t.Errorf("LongType = %q, want number", second.LongType)
+	}
+	if len(second.ModuleMap) != 0 {
+		t.Errorf("synthetic M entries leaked into ModuleMap: %v", second.ModuleMap)
+	}
+}
+
+func TestHandleReusedOptionsResetsDefaults(t *testing.T) {
+	c := config.Default()
+	if resp := plugin.Handle(minimalRequest("long_type=number"), c, noopGenerate); resp.GetError() != "" {
+		t.Fatalf("first Handle: %s", resp.GetError())
+	}
+	if resp := plugin.Handle(minimalRequest(""), c, noopGenerate); resp.GetError() != "" {
+		t.Fatalf("second Handle: %s", resp.GetError())
+	}
+	if c.LongType != config.LongTypeString {
+		t.Errorf("LongType = %q, want default string after reuse", c.LongType)
+	}
+}

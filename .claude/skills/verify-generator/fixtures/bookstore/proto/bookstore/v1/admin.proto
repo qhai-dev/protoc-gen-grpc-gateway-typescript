@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package bookstore.v1;
+
+import "bookstore/v1/types.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+// ShelfAdminService manages shelves. It lives in its own file, so it gets its
+// own .pb.gw.ts and its own service class.
+service ShelfAdminService {
+  // CreateShelf sends the whole Shelf as the body.
+  rpc CreateShelf(Shelf) returns (Shelf) {
+    option (google.api.http) = {
+      post: "/v1/shelves"
+      body: "*"
+    };
+  }
+
+  // DeleteShelf returns google.protobuf.Empty, inlined as Record<string, never>.
+  rpc DeleteShelf(DeleteShelfRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/v1/shelves/{shelf}"};
+  }
+
+  // ImportBooks is client streaming. v1 skips it and leaves a comment.
+  rpc ImportBooks(stream ImportBooksRequest) returns (ImportBooksResponse);
+}
+
+// DeleteShelfRequest identifies the shelf to delete.
+message DeleteShelfRequest {
+  // shelf is the shelf id or resource name.
+  string shelf = 1;
+}
+
+// ImportBooksRequest is one streamed book.
+message ImportBooksRequest {
+  // book is one book from the client stream.
+  Book book = 1;
+}
+
+// ImportBooksResponse reports how many books were imported.
+message ImportBooksResponse {
+  // imported is how many books the server accepted.
+  int32 imported = 1;
+}

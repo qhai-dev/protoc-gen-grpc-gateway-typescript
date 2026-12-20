@@ -18,14 +18,16 @@ type Rule struct {
 }
 
 // Rules returns every google.api.http rule attached to a method: the primary
-// rule first, then additional_bindings in declaration order.
+// rule first, then additional_bindings in declaration order. When
+// includeAdditional is false, additional bindings are not parsed or validated,
+// matching additional_bindings=ignore.
 //
 // Nested additional_bindings are ignored, matching the gateway: the field is not
 // recursive in the proto definition and the gateway only reads one level.
 //
 // Rules parses syntax only. Field resolution and canonicalization happen once in
 // the model, against the request/response descriptors.
-func Rules(method protoreflect.MethodDescriptor) ([]*Rule, error) {
+func Rules(method protoreflect.MethodDescriptor, includeAdditional bool) ([]*Rule, error) {
 	opts := method.Options()
 	if opts == nil || !proto.HasExtension(opts, annotations.E_Http) {
 		return nil, nil
@@ -40,6 +42,9 @@ func Rules(method protoreflect.MethodDescriptor) ([]*Rule, error) {
 		return nil, err
 	}
 	rules := []*Rule{primary}
+	if !includeAdditional {
+		return rules, nil
+	}
 	for i, extra := range rule.GetAdditionalBindings() {
 		if len(extra.GetAdditionalBindings()) > 0 {
 			return nil, fmt.Errorf(

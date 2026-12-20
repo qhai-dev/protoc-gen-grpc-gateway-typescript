@@ -202,7 +202,7 @@ func checkPartition(m *model.Model) []string {
 						if q.Access == nil || len(q.Access.Hops) == 0 {
 							out = append(out, fmt.Sprintf(
 								"%s binding %d (%s): query field %q has no resolved access chain",
-								method.Name, bi+1, b.ClientName, q.Key))
+								method.Name, bi+1, b.HTTPMethod, q.Key))
 							continue
 						}
 						for _, pv := range b.PathVariables {
@@ -279,11 +279,10 @@ func FuzzQueryExcludesPathAndBody(f *testing.F) {
 	})
 }
 
-// TestJSONNameSpellingFindings is the deterministic check for the findings
-// reported by this verification: google.api.http accepts JSON field names in
-// path and body annotations (validatePath resolves them), but the query
-// exclusion in httprule.QueryLeaves compares proto names, so the same field is
-// emitted as a query parameter too. The cases fail until that is fixed.
+// TestJSONNameSpellingFindings is the deterministic regression guard for
+// google.api.http annotations that use JSON field names in path and body.
+// The model canonicalizes both spellings before httprule.QueryLeaves compares
+// paths, so the same field is not emitted as a query parameter too.
 func TestJSONNameSpellingFindings(t *testing.T) {
 	cases := []struct {
 		name, path, body string

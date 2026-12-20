@@ -9,8 +9,12 @@ const (
 	// HelperJSONValue is the recursive JsonValue alias used by Struct, Value and
 	// ListValue.
 	HelperJSONValue HelperKind = iota
-	// HelperTransportContract is the application-injected HttpRequest contract.
+	// HelperTransportContract is the application-injected unary HttpRequest
+	// contract and its request option types.
 	HelperTransportContract
+	// HelperStreamTransportContract adds StreamingHttpRequest, ServerStream and
+	// DuplexStream for files that generate streaming methods.
+	HelperStreamTransportContract
 	// HelperEncodePathSegments encodes a multi-segment path variable segment by
 	// segment, so slashes in a value stay path separators.
 	HelperEncodePathSegments
@@ -21,8 +25,6 @@ type HelperSpec struct {
 	Name string
 	// Reserved lists every identifier the helper declares. Empty means Name.
 	Reserved []string
-	// Priority orders helpers after the type declarations; lower is written first.
-	Priority int
 	Write    func(*File)
 }
 
@@ -39,8 +41,7 @@ func HelperSpecFor(kind HelperKind) HelperSpec {
 	switch kind {
 	case HelperJSONValue:
 		return HelperSpec{
-			Name:     "JsonValue",
-			Priority: 10,
+			Name: "JsonValue",
 			Write: func(f *File) {
 				f.P("type JsonValue =")
 				f.Indent(func() {
@@ -57,13 +58,17 @@ func HelperSpecFor(kind HelperKind) HelperSpec {
 		return HelperSpec{
 			Name:     "HttpRequest",
 			Reserved: []string{"HttpRequest", "HttpRequestOptions", "HttpCallOptions"},
-			Priority: 20,
 			Write:    WriteTransportTypes,
+		}
+	case HelperStreamTransportContract:
+		return HelperSpec{
+			Name:     "StreamingHttpRequest",
+			Reserved: []string{"StreamingHttpRequest", "ServerStream", "DuplexStream"},
+			Write:    WriteStreamTransportTypes,
 		}
 	case HelperEncodePathSegments:
 		return HelperSpec{
-			Name:     "encodePathSegments",
-			Priority: 30,
+			Name: "encodePathSegments",
 			Write: func(f *File) {
 				f.PVerbatim(`const encodePathSegments = (value: unknown): string =>
   String(value)
@@ -102,9 +107,46 @@ func QueryEncoder(e QueryEncode) string {
 //
 // The three declarations live in every generated .pb.gw.ts rather than in a
 // shared runtime module: each file is then self-contained, and an application
-// can implement HttpRequest once and pass it to any factory. The transport is
-// deliberately injected; the generator never emits a runtime implementation.
+// can implement HttpRequest once and pass it to any generated service class.
+// The transport is deliberately injected; the generator never emits a runtime
+// implementation.
 func WriteTransportTypes(f *File) {
+	writeRequestOptionTypes(f)
+	f.P("")
+	f.P("/** The transport the generated clients call. */")
+	f.P("export type HttpRequest = <T>(options: HttpRequestOptions) => Promise<T>;")
+}
+
+// WriteStreamTransportTypes emits the streaming transport contract for a file
+// with streaming methods. StreamingHttpRequest extends the unary HttpRequest, so
+// unary and streaming clients keep distinct, compatible transport parameters.
+func WriteStreamTransportTypes(f *File) {
+	f.P("/** One server-streaming call: subscribe to events, errors, and close. */")
+	f.P("export interface ServerStream<T> {")
+	f.Indent(func() {
+		f.P("onEvent(listener: (data: T) => void): () => void;")
+		f.P("onError(handler: (error: Error) => void): void;")
+		f.P("close(): void;")
+	})
+	f.P("}")
+	f.P("")
+	f.P("/** One bidirectional call; extends ServerStream with sending messages. */")
+	f.P("export interface DuplexStream<TIn, TOut> extends ServerStream<TOut> {")
+	f.Indent(func() {
+		f.P("send(data: TIn): void;")
+	})
+	f.P("}")
+	f.P("")
+	f.P("/** The transport the generated streaming clients call. */")
+	f.P("export interface StreamingHttpRequest extends HttpRequest {")
+	f.Indent(func() {
+		f.P("serverStream<T>(options: HttpRequestOptions): ServerStream<T>;")
+		f.P("duplexStream<TIn, TOut>(options: HttpRequestOptions): DuplexStream<TIn, TOut>;")
+	})
+	f.P("}")
+}
+
+func writeRequestOptionTypes(f *File) {
 	f.P("/** One HTTP request as the generated clients hand it to the transport. */")
 	f.P("export interface HttpRequestOptions {")
 	f.Indent(func() {
@@ -121,7 +163,4 @@ func WriteTransportTypes(f *File) {
 	f.P("")
 	f.P("/** Per-call options; url, method and body are filled in by the generated client. */")
 	f.P(`export type HttpCallOptions = Omit<HttpRequestOptions, "url" | "method" | "body">;`)
-	f.P("")
-	f.P("/** The transport the generated clients call. */")
-	f.P("export type HttpRequest = <T>(options: HttpRequestOptions) => Promise<T>;")
 }

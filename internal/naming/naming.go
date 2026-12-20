@@ -22,9 +22,3 @@ func FieldName(o *config.Options, jsonName, protoName string) string {
 func TypeName(o *config.Options, parts []string) string {
 	return strings.Join(parts, o.NestedNameSeparator)
 }
-
-// FactoryName is the exported factory for a service:
-// UserService -> createUserService.
-func FactoryName(serviceName string) string {
-	return "create" + serviceName
-}

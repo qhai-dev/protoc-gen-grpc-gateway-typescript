@@ -14,6 +14,8 @@ The generated client turns `google.api.http` path templates into concrete URLs: 
 - `query-repeated` appends repeated fields once per value under the same key.
 - `query-map` appends map entries in bracket form (`labels[floor]`).
 - `query-omit` omits only `null`/`undefined` fields.
+- `query-skipped` leaves a comment for query fields the gateway cannot parse (repeated message fields, message-valued maps, recursive message fields, and `Any`/`ListValue`/`Empty`/`HttpBody`).
+- `path-type-check` rejects path variables that are repeated, maps, ordinary messages, `Any`, `Struct`, `Value`, `ListValue`, `Empty` or `HttpBody`; scalar, enum and `Timestamp`/`Duration`/`FieldMask`/wrapper path variables are accepted.
 
 ## How to get to it (user POV)
 
@@ -25,13 +27,13 @@ The generated client turns `google.api.http` path templates into concrete URLs: 
 Preconditions:
 
 - `verify.sh doctor` exits 0.
-- A fresh `RUN` directory exists: `RUN=$(mktemp -d)` and `mkdir -p "$RUN/proto"`, then `cp -r examples/bookstore/proto/. "$RUN/proto/"`.
+- A fresh `RUN` directory exists: `RUN=$(mktemp -d)` and `mkdir -p "$RUN/proto"`, then `cp -r .claude/skills/verify-generator/fixtures/bookstore/proto/. "$RUN/proto/"`.
 
-- **Generate the client.** Run `bash .claude/skills/verify-generator/scripts/verify.sh gen "$RUN" "$RUN/proto" "$RUN/proto" "import_extension=.js" bookstore/v1/bookstore.proto`. `gen.log` records protoc exit 0; `evidence/generated-files.txt` lists `./bookstore/v1/bookstore.pb.gw.ts`.
+- **Generate the client.** Run `bash .claude/skills/verify-generator/scripts/verify.sh gen "$RUN" "$RUN/proto" "$RUN/proto" "import_extension=.js" common/v1/money.proto bookstore/v1/types.proto bookstore/v1/bookstore.proto`. `gen.log` records protoc exit 0; `evidence/generated-files.txt` lists `./bookstore/v1/bookstore.pb.gw.ts` and the dependencies it imports.
 - **Write the driver.** Create `$RUN/driver.ts`:
 
 ```ts
-import { createBookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
+import { BookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
 import type { HttpRequest, HttpRequestOptions } from "./proto/bookstore/v1/bookstore.pb.gw.js";
 
 const calls: Array<Pick<HttpRequestOptions, "method" | "url" | "body">> = [];
@@ -39,7 +41,7 @@ const send: HttpRequest = async <T>(options: HttpRequestOptions): Promise<T> => 
   calls.push({ method: options.method, url: options.url, body: options.body });
   return {} as T;
 };
-const bookstore = createBookstoreService(send);
+const bookstore = new BookstoreService(send);
 
 await bookstore.GetShelf({ shelf: "shelves/a b" });
 await bookstore.UpdateBook({ book: { name: "shelves/1/books/42" } });

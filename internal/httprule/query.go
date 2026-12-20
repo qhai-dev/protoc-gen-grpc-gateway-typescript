@@ -2,6 +2,7 @@ package httprule
 
 import (
 	"fmt"
+	"slices"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -73,16 +74,14 @@ func collect(
 	visited *[]protoreflect.FullName,
 	leaves *[]Leaf,
 ) error {
-	for _, seen := range *visited {
-		if seen == msg.FullName() {
-			return nil
-		}
+	if slices.Contains(*visited, msg.FullName()) {
+		return nil
 	}
 	*visited = append(*visited, msg.FullName())
 	defer func() { *visited = (*visited)[:len(*visited)-1] }()
 
 	fields := msg.Fields()
-	for i := 0; i < fields.Len(); i++ {
+	for i := range fields.Len() {
 		f := fields.Get(i)
 
 		fp := make(FieldPath, len(fieldPrefix)+1)
@@ -114,7 +113,30 @@ func collect(
 			}
 			*leaves = append(*leaves, leaf)
 
-		case f.Message() != nil && !wkt.IsQueryLeaf(f.Message()):
+		case f.Message() != nil:
+			if wkt.Classify(f.Message()) != wkt.None {
+				leaf := Leaf{Path: fp, Field: f, ParentPath: fieldPrefix}
+				if !wkt.IsQueryLeaf(f.Message()) {
+					leaf.SkipReason = fmt.Sprintf(
+						"well-known type %s cannot be parsed by grpc-gateway from a query parameter",
+						f.Message().FullName(),
+					)
+				}
+				*leaves = append(*leaves, leaf)
+				continue
+			}
+			if slices.Contains(*visited, f.Message().FullName()) {
+				*leaves = append(*leaves, Leaf{
+					Path:       fp,
+					Field:      f,
+					ParentPath: fieldPrefix,
+					SkipReason: fmt.Sprintf(
+						"recursive message type %s cannot be expanded into query parameters",
+						f.Message().FullName(),
+					),
+				})
+				continue
+			}
 			if err := collect(f.Message(), fp, skip, visited, leaves); err != nil {
 				return err
 			}
@@ -127,10 +149,5 @@ func collect(
 }
 
 func excluded(fp FieldPath, skip []FieldPath) bool {
-	for _, s := range skip {
-		if fp.HasPrefix(s) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(skip, fp.HasPrefix)
 }

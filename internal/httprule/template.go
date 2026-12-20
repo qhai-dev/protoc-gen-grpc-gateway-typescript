@@ -6,6 +6,7 @@ package httprule
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -71,10 +72,8 @@ func ParseFieldPath(s string) (FieldPath, error) {
 		return FieldPath{"*"}, nil
 	}
 	parts := strings.Split(s, ".")
-	for _, p := range parts {
-		if p == "" {
-			return nil, fmt.Errorf("invalid field path %q: empty segment", s)
-		}
+	if slices.Contains(parts, "") {
+		return nil, fmt.Errorf("invalid field path %q: empty segment", s)
 	}
 	return FieldPath(parts), nil
 }
@@ -188,17 +187,16 @@ func splitVerb(segment string) (string, string, error) {
 }
 
 func parseVariable(raw string) (*Variable, error) {
-	if !strings.HasSuffix(raw, "}") {
+	inner, ok := strings.CutPrefix(raw, "{")
+	if !ok {
+		return nil, fmt.Errorf("malformed variable %q: missing %q", raw, "{")
+	}
+	inner, ok = strings.CutSuffix(inner, "}")
+	if !ok {
 		return nil, fmt.Errorf("malformed variable %q: missing %q", raw, "}")
 	}
-	inner := raw[1 : len(raw)-1]
 
-	fieldPart := inner
-	var sub string
-	if idx := strings.Index(inner, "="); idx >= 0 {
-		fieldPart = inner[:idx]
-		sub = inner[idx+1:]
-	}
+	fieldPart, sub, _ := strings.Cut(inner, "=")
 
 	path, err := ParseFieldPath(fieldPart)
 	if err != nil {
@@ -211,18 +209,11 @@ func parseVariable(raw string) (*Variable, error) {
 	v := &Variable{FieldPath: path}
 	if sub != "" {
 		v.SubSegments = strings.Split(sub, "/")
-		for _, s := range v.SubSegments {
-			if s == "" {
-				return nil, fmt.Errorf("malformed variable %q: empty sub-segment", raw)
-			}
+		if slices.Contains(v.SubSegments, "") {
+			return nil, fmt.Errorf("malformed variable %q: empty sub-segment", raw)
 		}
-		if len(v.SubSegments) > 1 {
+		if len(v.SubSegments) > 1 || slices.Contains(v.SubSegments, "**") {
 			v.MultiSeg = true
-		}
-		for _, s := range v.SubSegments {
-			if s == "**" {
-				v.MultiSeg = true
-			}
 		}
 	}
 	return v, nil
@@ -260,15 +251,4 @@ func (t *Template) Variables() []*Variable {
 		}
 	}
 	return out
-}
-
-// HasMultiSegVariable reports whether any variable spans multiple segments,
-// which decides whether the generated file needs the encodePathSegments helper.
-func (t *Template) HasMultiSegVariable() bool {
-	for _, v := range t.Variables() {
-		if v.MultiSeg {
-			return true
-		}
-	}
-	return false
 }

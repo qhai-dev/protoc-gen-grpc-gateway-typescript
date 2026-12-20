@@ -44,6 +44,3 @@ type Type struct {
 	// WKT classifies a well-known type, which is inlined as a TS primitive.
 	WKT WKT
 }
-
-// IsMap reports whether the type is a map.
-func (t *Type) IsMap() bool { return t != nil && t.Kind == KindMap }

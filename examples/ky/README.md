@@ -43,9 +43,9 @@ The generated client only depends on `HttpRequest`, a plain function type.
 `createKyTransport` adapts ky to that shape:
 
 ```ts
-import { createUserService } from "@examples/apis";
+import { UserService } from "@examples/apis";
 
-const users = createUserService(
+const users = new UserService(
   createKyTransport({
     baseURL: import.meta.env.VITE_API_BASE_URL ?? "",
     defaults: { headers: { "X-Client": "vite-ky-example" } },
@@ -71,7 +71,7 @@ const instance = ky.create({
     }],
   },
 });
-const users = createUserService(createKyTransport({ instance }));
+const users = new UserService(createKyTransport({ instance }));
 ```
 
 ## Scripts

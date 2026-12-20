@@ -22,14 +22,14 @@ The generated client maps `body`, `response_body` and `additional_bindings` from
 Preconditions:
 
 - `verify.sh doctor` exits 0.
-- A fresh `RUN` directory exists: `RUN=$(mktemp -d)` and `mkdir -p "$RUN/proto"`, then `cp -r examples/bookstore/proto/. "$RUN/proto/"`.
+- A fresh `RUN` directory exists: `RUN=$(mktemp -d)` and `mkdir -p "$RUN/proto"`, then `cp -r .claude/skills/verify-generator/fixtures/bookstore/proto/. "$RUN/proto/"`.
 
-- **Generate both services.** Run `bash .claude/skills/verify-generator/scripts/verify.sh gen "$RUN" "$RUN/proto" "$RUN/proto" "import_extension=.js" bookstore/v1/bookstore.proto bookstore/v1/admin.proto`. `gen.log` records protoc exit 0; `generated-files.txt` lists both `.pb.gw.ts` files.
+- **Generate both services.** Run `bash .claude/skills/verify-generator/scripts/verify.sh gen "$RUN" "$RUN/proto" "$RUN/proto" "import_extension=.js" common/v1/money.proto bookstore/v1/types.proto bookstore/v1/bookstore.proto bookstore/v1/admin.proto`. `gen.log` records protoc exit 0; `generated-files.txt` lists all four `.pb.gw.ts` files.
 - **Write the driver.** Create `$RUN/driver.ts`:
 
 ```ts
-import { createBookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
-import { createShelfAdminService } from "./proto/bookstore/v1/admin.pb.gw.js";
+import { BookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
+import { ShelfAdminService } from "./proto/bookstore/v1/admin.pb.gw.js";
 import type { HttpRequest, HttpRequestOptions } from "./proto/bookstore/v1/bookstore.pb.gw.js";
 
 const calls: Array<Pick<HttpRequestOptions, "method" | "url" | "body">> = [];
@@ -37,8 +37,8 @@ const send: HttpRequest = async <T>(options: HttpRequestOptions): Promise<T> => 
   calls.push({ method: options.method, url: options.url, body: options.body });
   return {} as T;
 };
-const bookstore = createBookstoreService(send);
-const admin = createShelfAdminService(send);
+const bookstore = new BookstoreService(send);
+const admin = new ShelfAdminService(send);
 
 await bookstore.GetLegacyShelf({});
 await bookstore.CreateBook({ shelf: "shelves/1", book: { title: "New" } });

@@ -76,13 +76,25 @@ func TestSkipProto(t *testing.T) {
 		"google/protobuf/wrappers.proto",
 		"google/api/annotations.proto",
 		"google/api/http.proto",
+		"google/api/httpbody.proto",
 	} {
 		if !SkipProto(p) {
 			t.Errorf("SkipProto(%q) = false, want true", p)
 		}
 	}
-	if SkipProto("user/v1/user.proto") {
-		t.Errorf("SkipProto(user proto) = true, want false")
+	for _, p := range []string{"user/v1/user.proto", "google/type/date.proto", "google/api/field_behavior.proto"} {
+		if SkipProto(p) {
+			t.Errorf("SkipProto(%q) = true, want false", p)
+		}
+	}
+}
+
+func TestModuleMapOverridesSkipProto(t *testing.T) {
+	o := config.Default()
+	o.ModuleMap["google/api/httpbody.proto"] = "@acme/httpbody"
+	spec, _, ok := ImportPath(o, "api/v1/raw.proto", "google/api/httpbody.proto")
+	if !ok || spec != "@acme/httpbody" {
+		t.Errorf("ImportPath = %q, %v; want @acme/httpbody, true", spec, ok)
 	}
 }
 
@@ -92,17 +104,15 @@ func TestImportAlias(t *testing.T) {
 		{"user-service.proto", "user_service"},
 		{"123.proto", "_123"},
 		{"class.proto", "class_"},
+		{"readonly.proto", "readonly_"},
+		{"keyof.proto", "keyof_"},
+		{"infer.proto", "infer_"},
+		{"unique.proto", "unique_"},
 	}
 	for _, c := range cases {
 		if got := ImportAlias(c.in); got != c.want {
 			t.Errorf("ImportAlias(%q) = %q, want %q", c.in, got, c.want)
 		}
-	}
-}
-
-func TestFactoryName(t *testing.T) {
-	if got := FactoryName("UserService"); got != "createUserService" {
-		t.Errorf("FactoryName = %q", got)
 	}
 }
 

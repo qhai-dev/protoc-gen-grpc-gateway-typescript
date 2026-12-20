@@ -6,8 +6,8 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - Run from the repo root; every path is relative to it.
 - `bash .claude/skills/verify-generator/scripts/verify.sh doctor` exits 0. A `(dirty)` revision is expected while verifying a change; record the revision with the proof.
-- Each run uses its own disposable run directory (`RUN=$(mktemp -d)`) holding a copy of `examples/bookstore/proto/` and any driver. Never generate into `examples/bookstore/proto/` during verification.
-- `examples/bookstore/node_modules/typescript` exists (`cd examples/bookstore && npm install` once if missing).
+- Each run uses its own disposable run directory (`RUN=$(mktemp -d)`) holding a copy of `.claude/skills/verify-generator/fixtures/bookstore/proto/` and any driver. Never generate into the fixture proto directory during verification.
+- `examples/axios/node_modules/typescript` exists (`cd examples && pnpm install` once if missing).
 - The helper builds the plugin from current source on every `gen`, so the run always reflects the working tree.
 
 ## Driving conventions

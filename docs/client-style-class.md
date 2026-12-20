@@ -1,8 +1,7 @@
 # 客户端形态设计：Class + 构造函数依赖注入
 
-> 状态：设计讨论稿，未改代码。
-> 范围：默认客户端形态从 `createXxxService(send)` 改为 `export class XxxService`，
-> 通过构造函数注入应用提供的 `HttpRequest`。
+> 状态：已实施。class 是唯一客户端形态，factory 和 functions 形态以及 `client_style` 参数已移除。
+> 范围：proto service 生成的 TypeScript 客户端形态，通过构造函数注入应用提供的 `HttpRequest`。
 
 ## 1. 目标与约束
 
@@ -30,7 +29,11 @@ export type HttpCallOptions = Omit<HttpRequestOptions, "url" | "method" | "body"
 export type HttpRequest = <T>(options: HttpRequestOptions) => Promise<T>;
 
 export class UserService {
-  constructor(private readonly send: HttpRequest) {}
+  private readonly send: HttpRequest;
+
+  constructor(send: HttpRequest) {
+    this.send = send;
+  }
 
   async GetUser(
     request: GetUserRequest,
@@ -113,12 +116,11 @@ await users.GetUser({ id: "42" });
 
 | 写法 | 说明 |
 | --- | --- |
-| `constructor(private readonly send: HttpRequest) {}` | 默认推荐：封装依赖，外部不能直接替换；实例创建后不可变。 |
-| `constructor(protected readonly send: HttpRequest) {}` | 允许子类访问，便于继承扩展或测试覆写。 |
-| `private readonly send: HttpRequest; constructor(send: HttpRequest) { this.send = send; }` | 显式字段赋值，不依赖 TypeScript parameter property；生成代码稍长，但跨转译器最稳。 |
+| `private readonly send: HttpRequest; constructor(send: HttpRequest) { this.send = send; }` | 生成器采用的写法：显式字段赋值，不依赖 TypeScript parameter property，兼容 `erasableSyntaxOnly`。 |
+| `constructor(private readonly send: HttpRequest) {}` | parameter property 写法更短，但在 `erasableSyntaxOnly` 下会报 TS1294，生成器不使用。 |
+| `constructor(protected readonly send: HttpRequest) {}` | 允许子类访问，便于继承扩展或测试覆写；生成器不使用。 |
 
-推荐默认使用 parameter property 的简洁写法；如果团队使用只做类型擦除、不完整支持
-parameter property 的工具链，再切换为显式字段。
+生成代码固定使用显式字段赋值，以兼容只做类型擦除的工具链。
 
 ### 3.3 类型与 mock
 
@@ -151,18 +153,17 @@ parameter property 的工具链，再切换为显式字段。
 
 ## 4. 与当前架构的映射
 
-当前 B+ 流水线是 `model → plan → generator → codegen`。改成 class 形态只需要调整
-客户端渲染和少量命名/模型字段：
+当前 B+ 流水线是 `model → plan → generator → codegen`。class 形态的实现分布如下：
 
 | 层 | 变化 |
 | --- | --- |
-| `internal/config` | `client_style` 默认值改为 `class`；合法值为 `class` / `functions` / `none`；校验错误文案同步。 |
-| `internal/naming` | 删除 `FactoryName`（`createUserService` 不再需要）。 |
-| `internal/model` | `Service.FactoryName` 删除；service 名称仍参与名称冲突保留，防止 message/enum 与 class 同名。 |
-| `internal/plan` | `ServicePlan` 删除 `FactoryName`；其余 imports / helpers / reserved / query 编码不变。 |
-| `internal/generator/client.go` | `writeFactoryService` 替换为 `writeClassService`；`writeStatements` / `writeRequest` 的传输调用改为 `this.send`（`functions` 仍传 `send`）。 |
-| `internal/codegen/helpers.go` | `HttpRequest` 契约文本不变，仅更新注释中的 factory 措辞。 |
-| 测试/示例/文档 | 更新 bookstore、quickstart、README、架构文档和输出断言。 |
+| `internal/config` | 删除 `client_style` 参数及相关模式常量；传入该参数会作为未知参数报错。 |
+| `internal/naming` | 删除 `FactoryName`。 |
+| `internal/model` | 删除 `Service.FactoryName`；service 名称同时进入类型和值命名空间参与冲突保留，防止 message/enum/helper 与 class 同名。 |
+| `internal/plan` | 删除 `ServicePlan.FactoryName`；method 名称作用域按 service 隔离；`declaredNames` 和 `emittedNamespaces` 把 service class 名同时计入类型和值命名空间。 |
+| `internal/generator/client.go` | 删除 factory 和 functions 渲染，统一由 `writeClassService` 生成 class；传输调用改为 `this.send`，构造函数接收 `HttpRequest` 或 `StreamingHttpRequest`。 |
+| `internal/codegen/helpers.go` | `HttpRequest` 契约文本不变，注释改为引用生成的 service class。 |
+| 测试/示例/文档 | 已更新 bookstore、quickstart、README、架构文档和输出断言。 |
 
 ### 生成文件结构
 
@@ -174,7 +175,6 @@ parameter property 的工具链，再切换为显式字段。
 6. 每个有生成方法的 service 一个 `export class XxxService`
 
 没有生成方法的 service 仍然只留下注释和跳过原因，不生成空 class。
-`client_style=none` 仍只生成类型，不解析 HTTP 规则。
 
 ## 5. Tree-shaking 分析
 
@@ -193,7 +193,7 @@ parameter property 的工具链，再切换为显式字段。
 - 现代 bundler（Rollup/Vite、esbuild、webpack）不会安全地删除 class 上未被调用的方法，
   因为类可能被实例化、继承、反射或整体传递。
 - 因此 class 形态的摇树粒度是“整个 service/文件”，不是“单个 RPC 方法”。
-- 如果按方法摇树是硬要求，应使用 `client_style=functions`（见另一份设计文档）。
+- 当前只保留 class 形态；如果未来按方法摇树成为硬要求，需要重新评估生成形态。
 
 ## 6. 优点
 
@@ -206,8 +206,7 @@ parameter property 的工具链，再切换为显式字段。
 
 ## 7. 代价与风险
 
-- **没有方法级 tree-shaking**：与当前 factory 形态相同；无法解决“只用 GetUser 却打包
-  整个 service”的问题。
+- **没有方法级 tree-shaking**：无法解决“只用 GetUser 却打包整个 service”的问题。
 - **`this` 绑定陷阱**：解构方法或把方法直接当回调会丢失 `this`。
 - **子类/接口 mock 受限**：`private` 字段让结构 mock 变难；通常通过注入 fake `HttpRequest`
   解决。

@@ -29,6 +29,7 @@ const (
 	WKTBoolValue   = wkt.BoolValue
 	WKTStringValue = wkt.StringValue
 	WKTBytesValue  = wkt.BytesValue
+	WKTHttpBody    = wkt.HttpBody
 )
 
 // ClassifyMessage reports the well-known-type flavour of a message.
@@ -40,4 +41,10 @@ func ClassifyMessage(msg protoreflect.MessageDescriptor) WKT {
 // the TypeScript null type.
 func IsNullValue(name protoreflect.FullName) bool {
 	return name == "google.protobuf.NullValue"
+}
+
+// IsPathLeafWKT reports whether a well-known type can be encoded as one URL path
+// segment and parsed by the gateway's path binding.
+func IsPathLeafWKT(k WKT) bool {
+	return wkt.IsPathLeafKind(k)
 }

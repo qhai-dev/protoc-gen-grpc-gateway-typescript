@@ -43,9 +43,9 @@ The generated client only depends on `HttpRequest`, a plain function type.
 `createAxiosTransport` adapts axios to that shape:
 
 ```ts
-import { createUserService } from "@examples/apis";
+import { UserService } from "@examples/apis";
 
-const users = createUserService(
+const users = new UserService(
   createAxiosTransport({
     baseURL: import.meta.env.VITE_API_BASE_URL ?? "",
     defaults: { headers: { "X-Client": "vite-axios-example" } },
@@ -63,7 +63,7 @@ instance.interceptors.request.use((config) => {
   config.headers.Authorization = "Bearer token";
   return config;
 });
-const users = createUserService(createAxiosTransport({ instance }));
+const users = new UserService(createAxiosTransport({ instance }));
 ```
 
 ## Scripts

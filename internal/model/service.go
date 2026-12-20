@@ -1,8 +1,6 @@
 package model
 
 import (
-	"google.golang.org/protobuf/compiler/protogen"
-
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/httprule"
 )
 
@@ -11,24 +9,18 @@ type Service struct {
 	Name    string
 	Comment string
 	Methods []*Method
-
-	// FactoryName is the generated factory, e.g. createUserService.
-	FactoryName string
-
-	Proto *protogen.Service
 }
 
 // Method is one RPC.
 type Method struct {
 	Name    string
 	Comment string
-	// ClientName is the primary generated method name, e.g. getUser.
-	ClientName string
+	Input   *Message
+	Output  *Message
 
-	Input  *Message
-	Output *Message
-
-	Streaming bool
+	Streaming       bool
+	ClientStreaming bool
+	ServerStreaming bool
 
 	// Bindings holds every HTTP binding that will be generated. It is empty when
 	// SkipReason is set.
@@ -36,8 +28,6 @@ type Method struct {
 
 	// SkipReason is non-empty when the method is intentionally not generated.
 	SkipReason string
-
-	Proto *protogen.Method
 }
 
 // Binding is one HTTP binding of a method.
@@ -61,9 +51,9 @@ type Binding struct {
 	// PathVariables are the resolved template variables, in path order.
 	PathVariables []*PathVariable
 	QueryFields   []*QueryField
-	IsPrimary     bool
-	// ClientName is the generated method name for this binding.
-	ClientName string
+	// SkippedQueryFields are request leaves the gateway cannot read from the
+	// query string. They stay in the model so rendering can surface them.
+	SkippedQueryFields []*SkippedQueryField
 }
 
 // BindingSegment is one path segment: either a literal or a resolved variable.
@@ -87,9 +77,15 @@ type PathVariable struct {
 	Literal string
 }
 
+// SkippedQueryField is one request leaf that cannot be sent as a query
+// parameter, with the reason the gateway cannot parse it.
+type SkippedQueryField struct {
+	Path   string
+	Reason string
+}
+
 // QueryField is one leaf field collected for query parameter encoding.
 type QueryField struct {
-	Path   httprule.FieldPath
 	Access *Access
 	// Key is the query parameter name, in the emitted field names.
 	Key string

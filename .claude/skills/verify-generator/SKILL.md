@@ -11,14 +11,14 @@ All paths below are relative to the repo root. The helper resolves the repo root
 
 ## Launch
 
-Prerequisites: Go, `protoc` (29.x here), Node 24, and the example's TypeScript (`cd examples/bookstore && npm install` once if `examples/bookstore/node_modules/typescript` is missing). `google/api/annotations.proto` comes from `third_party/protoc-gen-grpc-gateway-ts/integration_tests`; protobuf well-known types come from the protoc install (override with `PROTOC_INCLUDE=/path/to/include`).
+Prerequisites: Go, `protoc` (29.x here), Node 24, and TypeScript (`examples/axios/node_modules/typescript`; run `cd examples && pnpm install` once if missing). `google/api/annotations.proto` comes from `third_party/protoc-gen-grpc-gateway-ts/integration_tests`; protobuf well-known types come from the protoc install (override with `PROTOC_INCLUDE=/path/to/include`).
 
 There is no long-running process. Each drive is a fresh, disposable run directory that holds its own proto copy, generated output, driver and evidence:
 
 ```sh
 RUN=$(mktemp -d)
 mkdir -p "$RUN/proto"
-cp -r examples/bookstore/proto/. "$RUN/proto/"
+cp -r .claude/skills/verify-generator/fixtures/bookstore/proto/. "$RUN/proto/"
 ```
 
 `verify.sh gen` builds the plugin from the current source into `bin/protoc-gen-grpc-gateway-typescript` on every call (the binary is gitignored). No step mutates the checked-in example: generation always writes into `$RUN`.
@@ -31,11 +31,11 @@ Run this first whenever anything looks off. It is read-only and exits non-zero w
 bash .claude/skills/verify-generator/scripts/verify.sh doctor
 ```
 
-Expected output names the repo path, the git revision (with `(dirty)` while you are mid-change — record it), `go`, `protoc`, both include directories, `node`, the `tsc` version, and whether the plugin binary exists. A missing `tsc` means run `npm install` in `examples/bookstore`.
+Expected output names the repo path, the git revision (with `(dirty)` while you are mid-change — record it), `go`, `protoc`, both include directories, `node`, the `tsc` version, and whether the plugin binary exists. A missing `tsc` means run `cd examples && pnpm install`.
 
 ## Drive
 
-The helper wraps protoc path conversion on Windows (MSYS paths must be passed to protoc as Windows paths, as `examples/bookstore/generate.sh` does), logs the exact command, stdout/stderr and exit code, and lists generated files.
+The helper wraps protoc path conversion on Windows (MSYS paths must be passed to protoc as Windows paths, as `.claude/skills/verify-generator/fixtures/bookstore/generate.sh` does), logs the exact command, stdout/stderr and exit code, and lists generated files.
 
 ```sh
 bash .claude/skills/verify-generator/scripts/verify.sh gen \
@@ -45,7 +45,7 @@ bash .claude/skills/verify-generator/scripts/verify.sh gen \
 
 Arguments: `<run-dir> <proto-root> <out-dir> <param> <proto>...`. `<proto>` names are relative to `<proto-root>`. Use `import_extension=.js` whenever a TypeScript driver will import the generated files under `module: NodeNext`. An empty parameter string (`""`) uses defaults.
 
-Then typecheck every `.ts` in the run directory (uses `examples/bookstore/node_modules/typescript`, strict + `exactOptionalPropertyTypes` + `verbatimModuleSyntax`):
+Then typecheck every `.ts` in the run directory (uses `examples/axios/node_modules/typescript`, strict + `exactOptionalPropertyTypes` + `verbatimModuleSyntax`):
 
 ```sh
 bash .claude/skills/verify-generator/scripts/verify.sh typecheck "$RUN"
@@ -55,7 +55,7 @@ Then execute a driver against a recording transport — no network, no server:
 
 ```ts
 // $RUN/driver.ts
-import { createBookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
+import { BookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
 import type { HttpRequest, HttpRequestOptions } from "./proto/bookstore/v1/bookstore.pb.gw.js";
 
 const calls: Array<Pick<HttpRequestOptions, "method" | "url" | "body">> = [];
@@ -63,7 +63,7 @@ const send: HttpRequest = async <T>(options: HttpRequestOptions): Promise<T> => 
   calls.push({ method: options.method, url: options.url, body: options.body });
   return {} as T;
 };
-const bookstore = createBookstoreService(send);
+const bookstore = new BookstoreService(send);
 
 await bookstore.GetShelf({ shelf: "shelves/1" });
 await bookstore.ListBooks({ shelf: "shelves/1", pageSize: 0, filter: { genre: "GENRE_TECHNICAL" } });
@@ -93,7 +93,7 @@ A proof is the command plus its observable result:
 - `$RUN/evidence/generated-files.txt` — every `.pb.gw.ts` produced.
 - `$RUN/evidence/typecheck.log` — tsc exit code and diagnostics.
 - `$RUN/evidence/execute.log` — compiled and executed driver; the driver's stdout shows the actual URL, method and body each generated call sends.
-- For the bookstore example, `diff -ru examples/bookstore/proto "$RUN/proto"` proves the checked-in output matches the current generator.
+- For the bookstore example, `diff -ru .claude/skills/verify-generator/fixtures/bookstore/proto "$RUN/proto"` proves the checked-in output matches the current generator.
 
 Copy the evidence you are keeping to `bin/verify-artifacts/<feature>/<run-id>/` before cleanup (`bin/` is gitignored, so artifacts stay out of `git status` and survive teardown). Exercise the real user path: do not hand-edit generated files, do not replace protoc with a Go test, and assert the emitted URL/method/body, not only that a file exists. State the git revision and dirty state alongside the proof.
 

@@ -64,7 +64,7 @@ func TestEmptyFilesSkip(t *testing.T) {
 // editionFile is a minimal proto written with Protobuf Editions instead of
 // proto2/proto3 syntax.
 func editionFile() *descriptorpb.FileDescriptorProto {
-	return &descriptorpb.FileDescriptorProto{
+	file := &descriptorpb.FileDescriptorProto{
 		Name:    proto.String("edition/v1/thing.proto"),
 		Package: proto.String("edition.v1"),
 		Syntax:  proto.String("editions"),
@@ -73,6 +73,13 @@ func editionFile() *descriptorpb.FileDescriptorProto {
 			message("Thing", scalarField("name", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
 		},
 	}
+	file.Service = []*descriptorpb.ServiceDescriptorProto{{
+		Name: proto.String("ThingService"),
+		Method: []*descriptorpb.MethodDescriptorProto{
+			methodWithRule("GetThing", "edition.v1.Thing", "edition.v1.Thing", getRule("/v1/thing")),
+		},
+	}}
+	return file
 }
 
 // TestEditionsAreSupported checks both halves of the editions contract: the

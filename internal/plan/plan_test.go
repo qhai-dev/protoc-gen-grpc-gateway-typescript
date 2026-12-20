@@ -34,17 +34,13 @@ func TestBuildCollectsImportsHelpersAndReservedNames(t *testing.T) {
 	}
 	a.Messages = []*model.Message{req, resp}
 	a.Services = []*model.Service{{
-		Name:        "AService",
-		FactoryName: "createAService",
+		Name: "AService",
 		Methods: []*model.Method{{
-			Name:       "Get",
-			ClientName: "Get",
-			Input:      req,
-			Output:     resp,
+			Name:   "Get",
+			Input:  req,
+			Output: resp,
 			Bindings: []*model.Binding{{
 				HTTPMethod:    "GET",
-				ClientName:    "Get",
-				IsPrimary:     true,
 				Template:      &httprule.Template{Verb: "", Raw: "/v1/{name=**}"},
 				Segments:      []model.BindingSegment{{Variable: pathVar}},
 				PathVariables: []*model.PathVariable{pathVar},
@@ -57,14 +53,22 @@ func TestBuildCollectsImportsHelpersAndReservedNames(t *testing.T) {
 		}},
 	}}
 
-	got, err := plan.Build(&model.Model{Files: []*model.File{a}}, config.Default())
+	got, err := plan.Build(&model.Model{Files: []*model.File{a, remote}}, config.Default())
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if len(got.Files) != 1 {
-		t.Fatalf("got %d files, want 1", len(got.Files))
+	if len(got.Files) != 2 {
+		t.Fatalf("got %d files, want 2", len(got.Files))
 	}
-	fp := got.Files[0]
+	var fp *plan.FilePlan
+	for _, candidate := range got.Files {
+		if candidate.ProtoPath == "a/v1/a.proto" {
+			fp = candidate
+		}
+	}
+	if fp == nil {
+		t.Fatal("plan for a/v1/a.proto not found")
+	}
 	if fp.OutputFile != "a/v1/a.pb.gw.ts" {
 		t.Errorf("OutputFile = %q", fp.OutputFile)
 	}
@@ -95,12 +99,6 @@ func TestBuildCollectsImportsHelpersAndReservedNames(t *testing.T) {
 			t.Errorf("Helpers[%d] = %v, want %v", i, fp.Helpers[i], want)
 		}
 	}
-	for _, name := range []string{"JsonValue", "HttpRequest", "HttpRequestOptions", "HttpCallOptions", "encodePathSegments"} {
-		if !fp.ReservedNames()[name] {
-			t.Errorf("ReservedNames missing %q", name)
-		}
-	}
-
 	if len(fp.Services) != 1 || len(fp.Services[0].Methods) != 1 || len(fp.Services[0].Methods[0].Bindings) != 1 {
 		t.Fatalf("unexpected services plan: %+v", fp.Services)
 	}

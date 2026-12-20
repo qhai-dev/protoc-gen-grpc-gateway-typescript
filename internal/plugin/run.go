@@ -56,23 +56,19 @@ func newResponse() *pluginpb.CodeGeneratorResponse {
 //     with exit status 0, so Buf and protoc format it as a generation error
 //     instead of a plugin crash.
 func Handle(req *pluginpb.CodeGeneratorRequest, cfg *config.Options, generate func(*protogen.Plugin) error) *pluginpb.CodeGeneratorResponse {
-	// Record M<proto>=<module> from the raw parameter before anyone touches it:
-	// protogen consumes every M entry itself and never calls ParamFunc for it,
-	// so the contract would otherwise never see the mapping.
-	if err := cfg.ApplyModuleMappings(req.GetParameter()); err != nil {
-		resp := newResponse()
-		resp.Error = proto.String(err.Error())
-		return resp
+	// Parse every parameter once at the boundary. protogen still consumes the
+	// M entries itself for Go import-path bookkeeping, so its ParamFunc is a
+	// no-op: the typed options are already applied.
+	if err := cfg.Parse(req.GetParameter()); err != nil {
+		return errorResponse(err)
 	}
 
-	prepareRequest(req)
+	prepared := prepareRequest(req, cfg.ModuleMap)
 
-	gen, err := protogen.Options{ParamFunc: cfg.Set}.New(req)
+	gen, err := protogen.Options{ParamFunc: func(string, string) error { return nil }}.New(prepared)
 	if err != nil {
-		// Parameter parsing failures surface here, so this is a user error too.
-		resp := newResponse()
-		resp.Error = proto.String(err.Error())
-		return resp
+		// protogen request failures are user errors too.
+		return errorResponse(err)
 	}
 	gen.SupportedFeatures = supportedFeatures()
 	gen.SupportedEditionsMinimum = minEdition
@@ -84,6 +80,12 @@ func Handle(req *pluginpb.CodeGeneratorRequest, cfg *config.Options, generate fu
 		gen.Error(err)
 	}
 	return gen.Response()
+}
+
+func errorResponse(err error) *pluginpb.CodeGeneratorResponse {
+	resp := newResponse()
+	resp.Error = proto.String(err.Error())
+	return resp
 }
 
 // Run executes a plugin end to end.

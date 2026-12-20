@@ -19,15 +19,18 @@ type Model struct {
 
 // File is one proto file scheduled for generation.
 type File struct {
-	Proto      *protogen.File
-	ProtoPath  string
-	Package    string
-	OutputBase string
-	Comment    string
+	proto     *protogen.File
+	ProtoPath string
 
 	Messages []*Message
 	Enums    []*Enum
 	Services []*Service
+
+	// retainedMessages and retainedEnums hold the declarations that will be
+	// emitted. They are nil for a file that was not pruned (no services or a
+	// hand-built model), in which case every declaration is kept.
+	retainedMessages map[protoreflect.FullName]bool
+	retainedEnums    map[protoreflect.FullName]bool
 }
 
 // IsEmpty reports whether the file declares no messages, enums or services.
@@ -35,6 +38,30 @@ type File struct {
 // checking the top level is enough.
 func (f *File) IsEmpty() bool {
 	return len(f.Messages) == 0 && len(f.Enums) == 0 && len(f.Services) == 0
+}
+
+// RetainsMessage reports whether m is emitted in this file's output. When no
+// pruning pass ran, every declaration is retained.
+func (f *File) RetainsMessage(m *Message) bool {
+	if f == nil || m == nil {
+		return false
+	}
+	if f.retainedMessages == nil {
+		return true
+	}
+	return f.retainedMessages[m.FullName]
+}
+
+// RetainsEnum reports whether e is emitted in this file's output. When no
+// pruning pass ran, every declaration is retained.
+func (f *File) RetainsEnum(e *Enum) bool {
+	if f == nil || e == nil {
+		return false
+	}
+	if f.retainedEnums == nil {
+		return true
+	}
+	return f.retainedEnums[e.FullName]
 }
 
 // Message is a proto message with its TypeScript name resolved.
@@ -50,15 +77,12 @@ type Message struct {
 	Messages []*Message
 	Enums    []*Enum
 
-	// WKT classifies well-known types, which are inlined as TS primitives and
-	// never imported from a generated file.
+	// WKT classifies types inlined as TS values and never imported from a
+	// generated file.
 	WKT WKT
 
-	// File is nil for well-known types from google/protobuf, which are never
-	// generated.
+	// File is nil for inlined well-known types, which are never generated.
 	File *File
-
-	Proto *protogen.Message
 }
 
 // Enum is a proto enum with its TypeScript name resolved.
@@ -68,8 +92,6 @@ type Enum struct {
 	Comment  string
 	Values   []*EnumValue
 	File     *File
-
-	Proto *protogen.Enum
 }
 
 // EnumValue is one member of an enum.
@@ -95,8 +117,6 @@ type Field struct {
 	// Oneof is the containing business oneof, or nil. Synthetic oneofs created
 	// for proto3 optional fields are never reported here.
 	Oneof *Oneof
-
-	Proto *protogen.Field
 }
 
 // Oneof is a business oneof; synthetic ones are excluded.

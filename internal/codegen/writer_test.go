@@ -23,8 +23,8 @@ func TestImportSetCollapsesRepeatedModule(t *testing.T) {
 	}
 }
 
-// TestBodyAndImports exposes the scratch-file accessors used to assemble the
-// client file from a body rendered before its imports are known.
+// TestBodyAndImports checks that imports are written in module order while the
+// body accessor exposes only the rendered body.
 func TestBodyAndImports(t *testing.T) {
 	f := NewFile("// header\n")
 	f.AddImport("./z", "z_ns")
@@ -34,9 +34,9 @@ func TestBodyAndImports(t *testing.T) {
 	if got := f.Body(); got != "export const x = 1;\n" {
 		t.Errorf("Body() = %q", got)
 	}
-	imports := f.Imports()
-	if len(imports) != 2 || imports[0].Module != "./a" || imports[1].Module != "./z" {
-		t.Errorf("Imports() is not sorted: %+v", imports)
+	out := f.WriteString()
+	if strings.Index(out, `from "./a"`) > strings.Index(out, `from "./z"`) {
+		t.Errorf("imports are not sorted:\n%s", out)
 	}
 }
 

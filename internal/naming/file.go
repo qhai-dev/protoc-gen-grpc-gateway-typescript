@@ -34,13 +34,15 @@ func OutputFile(protoPath string) string {
 // well-known types are inlined as TypeScript primitives, and the google.api
 // descriptors exist only to carry annotations.
 func ImportPath(o *config.Options, sourceProto, targetProto string) (spec, alias string, ok bool) {
-	if SkipProto(targetProto) {
-		return "", "", false
-	}
 	alias = ImportAlias(targetProto)
 	if module, mapped := o.ModuleMap[targetProto]; mapped {
+		// An explicit mapping overrides the default skip list, so a non-inlined
+		// google API or protobuf type can live in an external module.
 		// Package specifiers never get the relative import extension.
 		return module, alias, true
+	}
+	if SkipProto(targetProto) {
+		return "", "", false
 	}
 	return relativeImport(o, sourceProto, OutputFile(targetProto)), alias, true
 }
@@ -121,35 +123,87 @@ func ImportAlias(protoPath string) string {
 	return alias
 }
 
-// reservedAliases cannot be used as an import namespace identifier.
+// reservedAliases cannot be used as an import namespace identifier in both
+// value and type positions. The list includes TypeScript keywords and type
+// operators such as readonly, keyof, infer and unique.
 var reservedAliases = map[string]bool{
-	"await": true, "break": true, "case": true, "catch": true, "class": true,
-	"const": true, "continue": true, "debugger": true, "default": true,
-	"delete": true, "do": true, "else": true, "enum": true, "export": true,
-	"extends": true, "false": true, "finally": true, "for": true,
-	"function": true, "if": true, "implements": true, "import": true,
-	"in": true, "instanceof": true, "interface": true, "let": true,
-	"new": true, "null": true, "package": true, "private": true,
-	"protected": true, "public": true, "return": true, "static": true,
-	"super": true, "switch": true, "this": true, "throw": true,
-	"true": true, "try": true, "typeof": true, "var": true, "void": true,
-	"while": true, "with": true, "yield": true,
+	"abstract": true, "accessor": true, "any": true, "as": true,
+	"asserts": true, "async": true, "await": true, "bigint": true,
+	"boolean": true, "break": true, "case": true, "catch": true,
+	"class": true, "const": true, "constructor": true, "continue": true,
+	"debugger": true, "declare": true, "default": true, "delete": true,
+	"do": true, "else": true, "enum": true, "export": true, "extends": true,
+	"false": true, "finally": true, "for": true, "from": true,
+	"function": true, "get": true, "global": true, "if": true,
+	"implements": true, "import": true, "in": true, "infer": true,
+	"instanceof": true, "interface": true, "is": true, "keyof": true,
+	"let": true, "module": true, "namespace": true, "never": true,
+	"new": true, "null": true, "number": true, "object": true, "of": true,
+	"out": true, "override": true, "package": true, "private": true,
+	"protected": true, "public": true, "readonly": true, "require": true,
+	"return": true, "satisfies": true, "set": true, "static": true,
+	"string": true, "super": true, "switch": true, "symbol": true,
+	"this": true, "throw": true, "true": true, "try": true, "type": true,
+	"typeof": true, "undefined": true, "unique": true, "unknown": true,
+	"using": true, "var": true, "void": true, "while": true, "with": true,
+	"yield": true,
+}
+
+// IsReservedIdentifier reports whether name is a TypeScript keyword that cannot
+// be declared at module scope, in either the type or the value namespace.
+// Contextual words such as get, set, from or type are valid declaration names
+// and are not included.
+func IsReservedIdentifier(name string) bool {
+	return reservedDeclarations[name]
+}
+
+var reservedDeclarations = map[string]bool{
+	"await": true, "break": true, "case": true, "catch": true,
+	"class": true, "const": true, "continue": true, "debugger": true,
+	"default": true, "delete": true, "do": true, "else": true,
+	"enum": true, "export": true, "extends": true, "false": true,
+	"finally": true, "for": true, "function": true, "if": true,
+	"implements": true, "import": true, "in": true, "instanceof": true,
+	"interface": true, "let": true, "new": true, "null": true,
+	"package": true, "private": true, "protected": true, "public": true,
+	"return": true, "static": true, "super": true, "switch": true,
+	"this": true, "throw": true, "true": true, "try": true,
+	"typeof": true, "var": true, "void": true, "while": true,
+	"with": true, "yield": true,
+}
+
+// IsReservedTypeName reports whether name is a keyword or a TypeScript
+// primitive type name that cannot be declared as a type alias.
+func IsReservedTypeName(name string) bool {
+	return reservedDeclarations[name] || reservedTypeAliases[name]
+}
+
+var reservedTypeAliases = map[string]bool{
+	"any": true, "bigint": true, "boolean": true, "never": true,
+	"number": true, "object": true, "string": true, "symbol": true,
+	"undefined": true, "unknown": true,
 }
 
 // SkipProto reports whether a proto file is deliberately outside the generated
-// set. Buf with include_imports lists google/protobuf and google/api protos in
-// file_to_generate; generating timestamp.pb.gw.ts there would be noise, and the
-// types plugin inlines those types anyway.
+// set. The listed files are the well-known type files the generator inlines and
+// the google.api annotation descriptors. Other google/api and google/protobuf
+// protos are ordinary files: they can be generated, or mapped to an external
+// module with M<proto>=<module>.
 func SkipProto(protoPath string) bool {
-	switch {
-	case strings.HasPrefix(protoPath, "google/protobuf/"),
-		protoPath == "google/api/annotations.proto",
-		protoPath == "google/api/http.proto",
-		protoPath == "google/api/httpbody.proto",
-		strings.HasPrefix(protoPath, "google/api/"):
-		return true
-	}
-	return false
+	return skippedProtos[protoPath]
+}
+
+var skippedProtos = map[string]bool{
+	"google/protobuf/any.proto":        true,
+	"google/protobuf/duration.proto":   true,
+	"google/protobuf/empty.proto":      true,
+	"google/protobuf/field_mask.proto": true,
+	"google/protobuf/struct.proto":     true,
+	"google/protobuf/timestamp.proto":  true,
+	"google/protobuf/wrappers.proto":   true,
+	"google/api/annotations.proto":     true,
+	"google/api/http.proto":            true,
+	"google/api/httpbody.proto":        true,
 }
 
 // Header renders the stable file banner. No timestamps, no absolute paths: two

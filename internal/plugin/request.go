@@ -7,7 +7,8 @@ import (
 	"google.golang.org/protobuf/types/pluginpb"
 )
 
-// prepareRequest mutates req so protogen can read it.
+// prepareRequest returns a request protogen can read, adding synthetic M
+// mappings for proto files that lack go_package.
 //
 // protogen was written for Go generators and insists on a Go import path for
 // every proto file. A TypeScript generator has no Go packages, and requiring
@@ -15,27 +16,16 @@ import (
 // Go codebase. This function synthesizes a stable mapping for files that lack
 // one; mappings the user supplied always win.
 //
-// It runs after the plugin has recorded the user's M<proto>=<module> mappings
-// from the raw parameter (protogen consumes M entries itself and never forwards
-// them), so a proto the user already mapped is left alone here.
-//
-// The synthesized imports never reach the generated TypeScript: the contract's
-// own `M` mappings are what the contract layer consults, and protogen's Go paths
-// are internal bookkeeping only.
-func prepareRequest(req *pluginpb.CodeGeneratorRequest) {
-	existing := map[string]bool{}
-	for _, param := range strings.Split(req.GetParameter(), ",") {
-		if len(param) > 1 && param[0] == 'M' {
-			if eq := strings.Index(param, "="); eq > 1 {
-				existing[param[1:eq]] = true
-			}
-		}
-	}
-
+// The user mappings come from the parsed config, so the raw parameter is not
+// scanned a second time. The synthesized imports never reach the generated
+// TypeScript: protogen's Go paths are internal bookkeeping only. The caller's
+// request is not mutated, so the same request can be handled more than once
+// without synthetic M entries leaking into a later parameter parse.
+func prepareRequest(req *pluginpb.CodeGeneratorRequest, userMapped map[string]string) *pluginpb.CodeGeneratorRequest {
 	var extra []string
 	for _, fd := range req.GetProtoFile() {
 		path := fd.GetName()
-		if existing[path] {
+		if _, ok := userMapped[path]; ok {
 			continue
 		}
 		if fd.GetOptions().GetGoPackage() != "" {
@@ -44,15 +34,17 @@ func prepareRequest(req *pluginpb.CodeGeneratorRequest) {
 		extra = append(extra, "M"+path+"="+syntheticGoPackage(path))
 	}
 	if len(extra) == 0 {
-		return
+		return req
 	}
 
-	parameter := req.GetParameter()
+	prepared := proto.Clone(req).(*pluginpb.CodeGeneratorRequest)
+	parameter := prepared.GetParameter()
 	if parameter != "" {
 		parameter += ","
 	}
 	parameter += strings.Join(extra, ",")
-	req.Parameter = proto.String(parameter)
+	prepared.Parameter = proto.String(parameter)
+	return prepared
 }
 
 // syntheticGoPackage derives a stable, valid Go import path from a proto path.

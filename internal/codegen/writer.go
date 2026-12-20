@@ -5,7 +5,8 @@ package codegen
 
 import (
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -31,6 +32,20 @@ func NewImportSet() *ImportSet {
 	return &ImportSet{
 		modules: map[string]string{},
 		aliases: map[string]string{},
+	}
+}
+
+// Reserve marks identifiers as taken so Add does not assign them to an import.
+// The plan reserves local declarations and generated helpers before it asks
+// for aliases.
+func (s *ImportSet) Reserve(names ...string) {
+	for _, name := range names {
+		if name == "" {
+			continue
+		}
+		if _, taken := s.aliases[name]; !taken {
+			s.aliases[name] = ""
+		}
 	}
 }
 
@@ -81,21 +96,6 @@ func (f *File) AddImport(module, alias string) {
 		return
 	}
 	f.imports[module] = &Import{Module: module, Alias: alias}
-}
-
-// Imports returns the namespace imports in module order, so a caller can copy
-// them into a second file without losing the aliases already assigned.
-func (f *File) Imports() []Import {
-	modules := make([]string, 0, len(f.imports))
-	for m := range f.imports {
-		modules = append(modules, m)
-	}
-	sort.Strings(modules)
-	out := make([]Import, 0, len(modules))
-	for _, m := range modules {
-		out = append(out, *f.imports[m])
-	}
-	return out
 }
 
 // Body returns the accumulated body without the header or imports.
@@ -158,12 +158,7 @@ func (f *File) WriteString() string {
 
 	if len(f.imports) > 0 {
 		b.WriteString("\n")
-		modules := make([]string, 0, len(f.imports))
-		for m := range f.imports {
-			modules = append(modules, m)
-		}
-		sort.Strings(modules)
-		for _, m := range modules {
+		for _, m := range slices.Sorted(maps.Keys(f.imports)) {
 			fmt.Fprintf(&b, "import type * as %s from %q;\n", f.imports[m].Alias, m)
 		}
 		b.WriteString("\n")
