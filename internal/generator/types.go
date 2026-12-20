@@ -41,28 +41,100 @@ func (g *TypesGenerator) Generate(fp *plan.FilePlan) (*codegen.File, *Renderer, 
 	for _, d := range fp.Declarations {
 		switch d.Kind {
 		case plan.DeclarationMessage:
-			w.local[d.Message.FullName] = d.Message.TSName
+			w.local[d.Message.FullName] = d.Message.TSQualifiedName()
 		case plan.DeclarationEnum:
-			w.local[d.Enum.FullName] = d.Enum.TSName
+			w.local[d.Enum.FullName] = d.Enum.TSQualifiedName()
 		}
 	}
-	w.render = NewRenderer(w.cfg, fp, w.local)
+	w.render = NewRenderer(fp, w.local)
 
-	for i, d := range fp.Declarations {
-		if i > 0 {
-			w.file.P("")
-		}
-		switch d.Kind {
-		case plan.DeclarationMessage:
-			w.writeMessage(d.Message)
-		case plan.DeclarationEnum:
-			w.writeEnum(d.Enum)
-		}
-	}
+	w.writeDeclTree(buildDeclTree(fp.Declarations))
 	if w.err != nil {
 		return nil, nil, w.err
 	}
 	return w.file, w.render, nil
+}
+
+// declNode is one declaration or namespace in the type declaration tree.
+// Namespace nodes are synthetic when a parent message was pruned but one of
+// its nested declarations was retained.
+type declNode struct {
+	decl     *plan.Declaration
+	name     string
+	children []*declNode
+}
+
+// buildDeclTree groups declarations by their TSPath so nested types are
+// rendered inside the namespace of their enclosing message.
+func buildDeclTree(decls []plan.Declaration) []*declNode {
+	var roots []*declNode
+	byPath := map[string]*declNode{}
+	var ensure func(parts []string) *declNode
+	ensure = func(parts []string) *declNode {
+		key := strings.Join(parts, ".")
+		if n, ok := byPath[key]; ok {
+			return n
+		}
+		n := &declNode{name: parts[len(parts)-1]}
+		byPath[key] = n
+		if len(parts) == 1 {
+			roots = append(roots, n)
+		} else {
+			parent := ensure(parts[:len(parts)-1])
+			parent.children = append(parent.children, n)
+		}
+		return n
+	}
+	for i := range decls {
+		d := &decls[i]
+		parts := declarationTSPath(d)
+		n := ensure(parts)
+		n.decl = d
+	}
+	return roots
+}
+
+func declarationTSPath(d *plan.Declaration) []string {
+	switch d.Kind {
+	case plan.DeclarationMessage:
+		if len(d.Message.TSPath) > 0 {
+			return d.Message.TSPath
+		}
+		return []string{d.Message.TSName}
+	case plan.DeclarationEnum:
+		if len(d.Enum.TSPath) > 0 {
+			return d.Enum.TSPath
+		}
+		return []string{d.Enum.TSName}
+	}
+	return nil
+}
+
+// writeDeclTree emits declarations and namespace blocks in tree order.
+func (w *typesWriter) writeDeclTree(nodes []*declNode) {
+	for i, n := range nodes {
+		if i > 0 {
+			w.file.P("")
+		}
+		if n.decl != nil {
+			switch n.decl.Kind {
+			case plan.DeclarationMessage:
+				w.writeMessage(n.decl.Message)
+			case plan.DeclarationEnum:
+				w.writeEnum(n.decl.Enum)
+			}
+		}
+		if len(n.children) > 0 {
+			if n.decl != nil {
+				w.file.P("")
+			}
+			w.file.P("export namespace %s {", n.name)
+			w.file.Indent(func() {
+				w.writeDeclTree(n.children)
+			})
+			w.file.P("}")
+		}
+	}
 }
 
 // typesWriter holds the state of one file's type rendering pass.

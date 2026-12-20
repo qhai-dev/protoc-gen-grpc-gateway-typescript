@@ -34,7 +34,7 @@ import type { Book, Genre, Shelf } from "./proto/bookstore/v1/types.pb.gw.js";
 import type { Money } from "./proto/common/v1/money.pb.gw.js";
 
 const genre: Genre = "GENRE_TECHNICAL";
-const price: Money = { currencyCode: "USD", units: "12" };
+const price: Money = { currencyCode: "USD", units: 12 };
 const book: Book = {
   title: "Typed",
   genre,
@@ -59,7 +59,7 @@ console.log(JSON.stringify({ book, shelf, invalid }));
 ## Gotchas
 
 - `Book` has a oneof (`inStock`/`dueBack`), so it is a union type; object literals must pick one arm.
-- `int64` is `string` by default (`Money.units`), not `number`; pass `long_type=number` to change it.
+- `int64` maps to `number` (`Money.units`), not `string`; keep 64-bit values within JavaScript's safe integer range.
 - `Record<string, never>` for `google.protobuf.Empty` is a compile-time type only; the runtime value comes from the transport.
 - A referenced proto that is neither generated in the same protoc run nor mapped with `M<proto>=<module>` is a generation error; pass dependencies such as `common/v1/money.proto` and `bookstore/v1/types.proto` alongside the service proto.
 - `@ts-expect-error` is the proof for oneof exclusivity; if the generator regresses to permissive optional fields, tsc reports an unused `@ts-expect-error` and typecheck fails.

@@ -6,7 +6,6 @@ package config
 import (
 	"fmt"
 	"strings"
-	"unicode"
 )
 
 // EmptyFilesMode decides whether an empty proto still produces a file.
@@ -15,14 +14,6 @@ type EmptyFilesMode string
 const (
 	EmptyFilesEmit EmptyFilesMode = "emit"
 	EmptyFilesSkip EmptyFilesMode = "skip"
-)
-
-// LongTypeMode decides how 64-bit integers are typed.
-type LongTypeMode string
-
-const (
-	LongTypeString LongTypeMode = "string"
-	LongTypeNumber LongTypeMode = "number"
 )
 
 // EnumStyleMode decides how enums are rendered.
@@ -62,12 +53,10 @@ const (
 // Options are all protoc plugin parameters, contract and rendering together.
 type Options struct {
 	// Contract parameters: names and import specifiers of generated files.
-	ImportExtension     string
-	UseProtoNames       bool
-	EmptyFiles          EmptyFilesMode
-	LongType            LongTypeMode
-	NestedNameSeparator string
-	ModuleMap           map[string]string
+	ImportExtension string
+	UseProtoNames   bool
+	EmptyFiles      EmptyFilesMode
+	ModuleMap       map[string]string
 
 	// Rendering parameters: shape of the emitted TypeScript.
 	EnumStyle          EnumStyleMode
@@ -83,16 +72,14 @@ type Options struct {
 // Default returns the documented defaults.
 func Default() *Options {
 	return &Options{
-		EmptyFiles:          EmptyFilesEmit,
-		LongType:            LongTypeString,
-		NestedNameSeparator: "_",
-		ModuleMap:           map[string]string{},
-		EnumStyle:           EnumStyleUnion,
-		OneofStyle:          OneofStyleUnion,
-		EmitComment:         true,
-		AdditionalBindings:  AdditionalBindingsMethods,
-		Streaming:           StreamingGenerate,
-		seen:                map[string]bool{},
+		EmptyFiles:         EmptyFilesEmit,
+		ModuleMap:          map[string]string{},
+		EnumStyle:          EnumStyleUnion,
+		OneofStyle:         OneofStyleUnion,
+		EmitComment:        true,
+		AdditionalBindings: AdditionalBindingsMethods,
+		Streaming:          StreamingGenerate,
+		seen:               map[string]bool{},
 	}
 }
 
@@ -152,10 +139,6 @@ func (o *Options) Set(name, value string) error {
 		o.UseProtoNames = b
 	case "empty_files":
 		o.EmptyFiles = EmptyFilesMode(value)
-	case "long_type":
-		o.LongType = LongTypeMode(value)
-	case "nested_name_separator":
-		o.NestedNameSeparator = value
 	case "enum_style":
 		o.EnumStyle = EnumStyleMode(value)
 	case "oneof_style":
@@ -209,23 +192,6 @@ func (o *Options) Validate() error {
 	default:
 		return fmt.Errorf("empty_files must be emit or skip, got %q", string(o.EmptyFiles))
 	}
-	switch o.LongType {
-	case LongTypeString, LongTypeNumber:
-	default:
-		return fmt.Errorf("long_type must be string or number, got %q", string(o.LongType))
-	}
-	if o.NestedNameSeparator == "" {
-		return fmt.Errorf("nested_name_separator must not be empty")
-	}
-	for _, r := range o.NestedNameSeparator {
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' && r != '$' {
-			return fmt.Errorf(
-				"nested_name_separator %q must contain only identifier characters",
-				o.NestedNameSeparator,
-			)
-		}
-	}
-
 	switch o.EnumStyle {
 	case EnumStyleUnion, EnumStyleConst, EnumStyleEnum:
 	default:

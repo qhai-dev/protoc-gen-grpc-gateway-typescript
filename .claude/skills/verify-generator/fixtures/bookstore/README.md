@@ -136,7 +136,7 @@ runtime module and no import to keep in sync.
   the key, and maps use the bracket form the gateway parses.
 - Only `null`/`undefined` are omitted from the query string, so `0`, `false`
   and `""` still reach the server.
-- `int64` is a string by default (`long_type=string`), matching protojson.
+- `int64` maps to `number` (`minUnits`, `Money.units`). Keep 64-bit values within JavaScript's safe integer range.
 - Server and bidirectional streaming methods are generated through the injected
   stream transport. Client-streaming-only and unannotated RPCs are skipped with
   a comment so the omission stays visible.

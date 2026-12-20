@@ -35,10 +35,10 @@ func noopGenerate(*protogen.Plugin) error { return nil }
 // parameter value must be reported through CodeGeneratorResponse.error, not by
 // exiting non-zero. Handle returning normally is the assertion.
 func TestHandleUserErrorsGoIntoTheResponse(t *testing.T) {
-	resp := plugin.Handle(minimalRequest("long_type=bigint"), config.Default(), noopGenerate)
+	resp := plugin.Handle(minimalRequest("enum_style=bad"), config.Default(), noopGenerate)
 
-	if !strings.Contains(resp.GetError(), "long_type") {
-		t.Fatalf("expected a long_type error in the response, got %q", resp.GetError())
+	if !strings.Contains(resp.GetError(), "enum_style") {
+		t.Fatalf("expected an enum_style error in the response, got %q", resp.GetError())
 	}
 	if resp.GetSupportedFeatures() == 0 {
 		t.Error("error responses must still declare supported features")
@@ -90,7 +90,7 @@ func TestHandleDeclaresEditionsOnSuccess(t *testing.T) {
 }
 
 func TestHandleDoesNotMutateRequest(t *testing.T) {
-	req := minimalRequest("long_type=number")
+	req := minimalRequest("enum_style=const")
 	original := req.GetParameter()
 
 	first := config.Default()
@@ -107,8 +107,8 @@ func TestHandleDoesNotMutateRequest(t *testing.T) {
 	if resp := plugin.Handle(req, second, noopGenerate); resp.GetError() != "" {
 		t.Fatalf("second Handle: %s", resp.GetError())
 	}
-	if second.LongType != config.LongTypeNumber {
-		t.Errorf("LongType = %q, want number", second.LongType)
+	if second.EnumStyle != config.EnumStyleConst {
+		t.Errorf("EnumStyle = %q, want const", second.EnumStyle)
 	}
 	if len(second.ModuleMap) != 0 {
 		t.Errorf("synthetic M entries leaked into ModuleMap: %v", second.ModuleMap)
@@ -117,13 +117,13 @@ func TestHandleDoesNotMutateRequest(t *testing.T) {
 
 func TestHandleReusedOptionsResetsDefaults(t *testing.T) {
 	c := config.Default()
-	if resp := plugin.Handle(minimalRequest("long_type=number"), c, noopGenerate); resp.GetError() != "" {
+	if resp := plugin.Handle(minimalRequest("enum_style=const"), c, noopGenerate); resp.GetError() != "" {
 		t.Fatalf("first Handle: %s", resp.GetError())
 	}
 	if resp := plugin.Handle(minimalRequest(""), c, noopGenerate); resp.GetError() != "" {
 		t.Fatalf("second Handle: %s", resp.GetError())
 	}
-	if c.LongType != config.LongTypeString {
-		t.Errorf("LongType = %q, want default string after reuse", c.LongType)
+	if c.EnumStyle != config.EnumStyleUnion {
+		t.Errorf("EnumStyle = %q, want default union after reuse", c.EnumStyle)
 	}
 }

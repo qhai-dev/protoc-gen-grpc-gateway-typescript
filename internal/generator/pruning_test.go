@@ -97,10 +97,12 @@ func TestUnusedDeclarationsAndSkippedRPCsArePruned(t *testing.T) {
 		"export type Res = {",
 		"export type Shared = {",
 		"export type SharedEnum =",
-		"export type Holder_UsedNested = {",
-		"export type Holder_InnerEnum =",
+		"export namespace Holder {",
+		"  export type UsedNested = {",
+		"  export type InnerEnum =",
 		"shared?: Shared;",
-		"nested?: Holder_UsedNested;",
+		"nested?: Holder.UsedNested;",
+		"kind?: Holder.InnerEnum;",
 		"kind?: SharedEnum;",
 		"// Ping not generated: no google.api.http annotation",
 		"// Watch not generated: streaming RPC skipped (streaming=skip)",
@@ -118,6 +120,8 @@ func TestUnusedDeclarationsAndSkippedRPCsArePruned(t *testing.T) {
 		"export type WatchRes =",
 		"export type Holder =",
 		"export type Holder_DeadNested =",
+		"export type Holder_UsedNested =",
+		"export type Holder_InnerEnum =",
 	} {
 		if strings.Contains(client, unwanted) {
 			t.Errorf("unused declaration must be pruned: %q\n%s", unwanted, client)

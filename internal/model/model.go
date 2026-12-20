@@ -4,6 +4,8 @@
 package model
 
 import (
+	"strings"
+
 	"google.golang.org/protobuf/compiler/protogen"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
@@ -66,8 +68,13 @@ func (f *File) RetainsEnum(e *Enum) bool {
 
 // Message is a proto message with its TypeScript name resolved.
 type Message struct {
-	// TSName is the name used inside its own file: Outer_Inner for nested types.
+	// TSName is the simple name declared inside its containing namespace:
+	// Inner for Outer.Inner.
 	TSName string
+	// TSPath is the path from the file scope to this declaration, e.g.
+	// [Outer Inner]. It is empty in hand-built models, where TSName is
+	// treated as a top-level name.
+	TSPath []string
 	// FullName is the proto full name.
 	FullName protoreflect.FullName
 	Comment  string
@@ -87,11 +94,51 @@ type Message struct {
 
 // Enum is a proto enum with its TypeScript name resolved.
 type Enum struct {
-	TSName   string
+	// TSName is the simple name declared inside its containing namespace:
+	// Kind for Outer.Kind.
+	TSName string
+	// TSPath is the path from the file scope to this declaration, e.g.
+	// [Outer Kind]. It is empty in hand-built models, where TSName is
+	// treated as a top-level name.
+	TSPath   []string
 	FullName protoreflect.FullName
 	Comment  string
 	Values   []*EnumValue
 	File     *File
+}
+
+// TSRootName is the top-level identifier that holds this message, including
+// the namespace root when the message is nested.
+func (m *Message) TSRootName() string {
+	if len(m.TSPath) > 0 {
+		return m.TSPath[0]
+	}
+	return m.TSName
+}
+
+// TSQualifiedName is the TypeScript reference from file scope, e.g. Outer.Inner.
+func (m *Message) TSQualifiedName() string {
+	if len(m.TSPath) == 0 {
+		return m.TSName
+	}
+	return strings.Join(m.TSPath, ".")
+}
+
+// TSRootName is the top-level identifier that holds this enum, including the
+// namespace root when the enum is nested.
+func (e *Enum) TSRootName() string {
+	if len(e.TSPath) > 0 {
+		return e.TSPath[0]
+	}
+	return e.TSName
+}
+
+// TSQualifiedName is the TypeScript reference from file scope, e.g. Outer.Kind.
+func (e *Enum) TSQualifiedName() string {
+	if len(e.TSPath) == 0 {
+		return e.TSName
+	}
+	return strings.Join(e.TSPath, ".")
 }
 
 // EnumValue is one member of an enum.

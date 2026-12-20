@@ -84,6 +84,7 @@ func (b *Builder) Build(gen *protogen.Plugin) (*Model, error) {
 		for _, m := range f.Messages {
 			b.indexMessage(m, file, nil)
 		}
+
 	}
 	// Pass 3: fill in fields for generated files only.
 	for _, file := range b.model.Files {
@@ -104,15 +105,17 @@ func (b *Builder) Build(gen *protogen.Plugin) (*Model, error) {
 	return b.model, nil
 }
 
-// indexEnum registers one enum, nesting included in its TypeScript name.
+// indexEnum registers one enum. Nested enums keep their simple TSName and are
+// placed in the namespace of their enclosing message at render time.
 func (b *Builder) indexEnum(pe *protogen.Enum, file *File, scope []string) {
 	parts := append(slices.Clone(scope), string(pe.Desc.Name()))
 	e := &Enum{
-		TSName:   naming.TypeName(b.cfg, parts),
+		TSName:   string(pe.Desc.Name()),
+		TSPath:   parts,
 		FullName: pe.Desc.FullName(),
 		File:     file,
 	}
-	b.reserve(file, e.TSName, e.FullName, func() bool { return file.RetainsEnum(e) })
+	b.reserve(file, e.TSQualifiedName(), e.FullName, func() bool { return file.RetainsEnum(e) })
 	for _, v := range pe.Values {
 		e.Values = append(e.Values, &EnumValue{
 			Name:    string(v.Desc.Name()),
@@ -130,12 +133,13 @@ func (b *Builder) indexMessage(pm *protogen.Message, file *File, scope []string)
 	}
 	parts := append(slices.Clone(scope), string(pm.Desc.Name()))
 	m := &Message{
-		TSName:   naming.TypeName(b.cfg, parts),
+		TSName:   string(pm.Desc.Name()),
+		TSPath:   parts,
 		FullName: pm.Desc.FullName(),
 		WKT:      ClassifyMessage(pm.Desc),
 		File:     file,
 	}
-	b.reserve(file, m.TSName, m.FullName, func() bool { return file.RetainsMessage(m) })
+	b.reserve(file, m.TSQualifiedName(), m.FullName, func() bool { return file.RetainsMessage(m) })
 	b.model.putMessage(m)
 
 	for _, e := range pm.Enums {
@@ -150,11 +154,10 @@ func (b *Builder) indexMessage(pm *protogen.Message, file *File, scope []string)
 // checked once reachability is known, so pruned declarations never fail the
 // build for a file that does not emit them.
 //
-// Folding nesting into a name is not injective: Outer.Inner and the top-level
-// Outer_Inner both become Outer_Inner, and the emitted file would contain two
-// declarations with one name, which TypeScript rejects (TS2300). Silently
-// renaming one of them would silently change the contract, so generation stops
-// and asks for a rename instead.
+// Nested types are scoped by namespace, so Outer.Inner and the top-level
+// Outer_Inner are distinct names. Two declarations that resolve to the same
+// qualified name would still make TypeScript reject the file (TS2300), so
+// generation stops and asks for a rename instead.
 func (b *Builder) reserve(file *File, tsName string, fullName protoreflect.FullName, retained func() bool) {
 	b.claims[file] = append(b.claims[file], nameClaim{
 		name:     tsName,
@@ -171,20 +174,57 @@ func (b *Builder) checkNameCollisions() error {
 			continue
 		}
 		byName := map[string]nameClaim{}
-		for _, claim := range b.claims[file] {
-			if !claim.retained() {
-				continue
-			}
+		add := func(claim nameClaim) error {
 			if prev, ok := byName[claim.name]; ok {
 				return fmt.Errorf(
-					"%s: TypeScript name %q is declared by both %s and %s; rename one of them or choose a different nested_name_separator",
+					"%s: TypeScript name %q is declared by both %s and %s; rename one of them",
 					file.ProtoPath, claim.name, prev.fullName, claim.fullName,
 				)
 			}
 			byName[claim.name] = claim
+			return nil
+		}
+		for _, claim := range b.claims[file] {
+			if !claim.retained() {
+				continue
+			}
+			if err := add(claim); err != nil {
+				return err
+			}
+		}
+		// A retained nested type still emits its namespace even when the parent
+		// message itself was pruned. Reserve that root name too, so a service or
+		// another top-level declaration cannot collide with the namespace.
+		for _, m := range file.Messages {
+			if file.RetainsMessage(m) || !hasRetainedDescendant(file, m) {
+				continue
+			}
+			if err := add(nameClaim{
+				name:     m.TSRootName(),
+				fullName: m.FullName,
+				retained: func() bool { return true },
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// hasRetainedDescendant reports whether m has a retained enum or message at any
+// depth below it.
+func hasRetainedDescendant(file *File, m *Message) bool {
+	for _, e := range m.Enums {
+		if file.RetainsEnum(e) {
+			return true
+		}
+	}
+	for _, child := range m.Messages {
+		if file.RetainsMessage(child) || hasRetainedDescendant(file, child) {
+			return true
+		}
+	}
+	return false
 }
 
 // resolveFile attaches fields, oneofs and nested declarations, using protogen
