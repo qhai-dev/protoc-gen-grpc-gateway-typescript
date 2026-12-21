@@ -382,4 +382,4 @@ pnpm build
 ```
 
 Regenerate the proto package output first with `pnpm generate` (or
-`bash examples/apis/generate.sh`) when the generator changes.
+`buf generate` from `examples/apis`) when the generator changes.

@@ -1,0 +1,6 @@
+version: v2
+plugins:
+  - local: ["go", "run", "../.."]
+    out: src
+    opt:
+      - import_extension=.js
