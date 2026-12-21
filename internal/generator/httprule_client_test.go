@@ -95,6 +95,25 @@ func TestMultiSegmentPathVariable(t *testing.T) {
 	}
 }
 
+// TestPathVariablesAreNotValidatedAtRuntime checks that business validation
+// stays outside the generated client: path variables are interpolated directly.
+func TestPathVariablesAreNotValidatedAtRuntime(t *testing.T) {
+	out := generateFromRequest(t, serviceRequest(methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule("/v1/things/{id}"))), "")
+	client := out["api/v1/thing.pb.gw.ts"]
+
+	for _, unwanted := range []string{
+		"missing required path parameter",
+		"throw new Error",
+	} {
+		if strings.Contains(client, unwanted) {
+			t.Errorf("generated client must not add path parameter validation: %q\n%s", unwanted, client)
+		}
+	}
+	if !strings.Contains(client, "url: `/v1/things/${encodeURIComponent(String(request.id))}`,") {
+		t.Errorf("path variable must be interpolated directly\n%s", client)
+	}
+}
+
 // TestFixedSubTemplate checks {id=shippers}: the URL segment is fixed, so the
 // request value is not sent and not required.
 func TestFixedSubTemplate(t *testing.T) {
