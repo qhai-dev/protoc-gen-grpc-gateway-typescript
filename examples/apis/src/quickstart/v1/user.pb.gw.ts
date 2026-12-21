@@ -14,7 +14,7 @@ export enum UserRole {
  * User is the resource returned by every method.
  */
 export type User = {
-  id?: string;
+  id: string;
   displayName?: string;
   email?: string;
   role?: UserRole;
@@ -24,7 +24,7 @@ export type User = {
 };
 
 export type GetUserRequest = {
-  id?: string;
+  id: string;
 };
 
 export type ListUsersRequest = {
@@ -46,7 +46,7 @@ export type CreateUserRequest = {
 };
 
 export type UpdateUserRequest = {
-  user?: User;
+  user: User;
   updateMask?: string;
 };
 
@@ -84,7 +84,7 @@ export class UserService {
   async GetUser(request: GetUserRequest, options?: HttpCallOptions): Promise<User> {
     return this.send<User>({
       ...options,
-      url: `/v1/users/${encodeURIComponent(String(request.id))}`,
+      url: `/v1/users/${request.id}`,
       method: "GET",
     });
   }
@@ -145,7 +145,7 @@ export class UserService {
 
     return this.send<User>({
       ...options,
-      url: `/v1/users/${encodeURIComponent(String(request.user?.id))}`.concat(queryString === "" ? "" : `?${queryString}`),
+      url: `/v1/users/${request.user.id}`.concat(queryString === "" ? "" : `?${queryString}`),
       method: "PATCH",
       body: request.user,
     });

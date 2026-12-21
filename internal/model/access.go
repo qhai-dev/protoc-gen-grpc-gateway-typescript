@@ -10,11 +10,19 @@ import (
 type Access struct {
 	// Hops are the TypeScript property names, in order.
 	Hops []string
+	// Steps identifies each field along the chain in the proto model.
+	Steps []AccessStep
 	// Type is the resolved type of the final hop.
 	Type *Type
 	// Repeated and Map mirror the final field's cardinality.
 	Repeated bool
 	Map      bool
+}
+
+// AccessStep identifies one field along an access chain.
+type AccessStep struct {
+	Message   protoreflect.FullName
+	ProtoName string
 }
 
 // ResolveAccess walks a proto field path from msg, using the contract's field
@@ -30,6 +38,10 @@ func (b *Builder) ResolveAccess(msg protoreflect.MessageDescriptor, path []strin
 	acc := &Access{}
 	for _, fd := range fds {
 		acc.Hops = append(acc.Hops, naming.FieldName(b.cfg, string(fd.Name())))
+		acc.Steps = append(acc.Steps, AccessStep{
+			Message:   fd.ContainingMessage().FullName(),
+			ProtoName: string(fd.Name()),
+		})
 	}
 	last := fds[len(fds)-1]
 	acc.Type = b.resolveType(last)

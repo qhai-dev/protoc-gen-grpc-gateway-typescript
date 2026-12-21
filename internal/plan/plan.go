@@ -136,7 +136,7 @@ func buildFile(f *model.File, cfg *config.Options, generated map[string]bool) (*
 		importsByProto: map[string]ImportSpec{},
 	}
 
-	services, transport, streaming, multiSeg, err := buildServices(f)
+	services, transport, streaming, err := buildServices(f)
 	if err != nil {
 		return nil, err
 	}
@@ -161,9 +161,6 @@ func buildFile(f *model.File, cfg *config.Options, generated map[string]bool) (*
 		if streaming {
 			fp.Helpers = append(fp.Helpers, codegen.HelperStreamTransportContract)
 		}
-	}
-	if multiSeg {
-		fp.Helpers = append(fp.Helpers, codegen.HelperEncodePathSegments)
 	}
 
 	fp.reserved = map[string]bool{}
@@ -246,13 +243,12 @@ func buildDeclarations(f *model.File) []Declaration {
 }
 
 // buildServices resolves every binding into a rendering plan and reports the
-// client-wide helper needs: whether any binding exists, whether any binding is
-// streaming, and whether any path variable spans multiple segments.
-func buildServices(f *model.File) ([]*ServicePlan, bool, bool, bool, error) {
+// client-wide helper needs: whether any binding exists and whether any binding
+// is streaming.
+func buildServices(f *model.File) ([]*ServicePlan, bool, bool, error) {
 	var out []*ServicePlan
 	transport := false
 	streaming := false
-	multiSeg := false
 
 	for _, svc := range f.Services {
 		sp := &ServicePlan{
@@ -288,18 +284,13 @@ func buildServices(f *model.File) ([]*ServicePlan, bool, bool, bool, error) {
 					PathVariables:      b.PathVariables,
 					SkippedQueryFields: b.SkippedQueryFields,
 				}
-				for _, seg := range b.Segments {
-					if seg.Variable != nil && seg.Variable.Literal == "" && seg.Variable.MultiSeg {
-						multiSeg = true
-					}
-				}
 				for _, qf := range b.QueryFields {
 					leaf := qf.Leaf
 					if qf.IsMap && leaf != nil {
 						leaf = leaf.MapValue
 					}
 					if leaf == nil {
-						return nil, false, false, false, fmt.Errorf(
+						return nil, false, false, fmt.Errorf(
 							"%s: %s.%s: query field %q has no resolved type",
 							f.ProtoPath, svc.Name, m.Name, qf.Key,
 						)
@@ -318,7 +309,7 @@ func buildServices(f *model.File) ([]*ServicePlan, bool, bool, bool, error) {
 		}
 		out = append(out, sp)
 	}
-	return out, transport, streaming, multiSeg, nil
+	return out, transport, streaming, nil
 }
 
 // declaredNames collects the top-level TypeScript identifiers the file emits:
@@ -522,10 +513,6 @@ func usedTypeScriptGlobals(fp *FilePlan) (types, values map[string]bool) {
 	if fp.HasHelper(codegen.HelperStreamTransportContract) {
 		types["Error"] = true
 	}
-	if fp.HasHelper(codegen.HelperEncodePathSegments) {
-		values["String"] = true
-		values["encodeURIComponent"] = true
-	}
 
 	recordNeeded := false
 	for _, d := range fp.Declarations {
@@ -562,16 +549,6 @@ func usedTypeScriptGlobals(fp *FilePlan) (types, values map[string]bool) {
 						values["JSON"] = true
 					default:
 						values["String"] = true
-					}
-				}
-				for _, pv := range b.PathVariables {
-					if pv.Literal != "" {
-						continue
-					}
-					values["String"] = true
-					values["Error"] = true
-					if !pv.MultiSeg {
-						values["encodeURIComponent"] = true
 					}
 				}
 			}

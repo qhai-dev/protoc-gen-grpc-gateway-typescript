@@ -15,9 +15,6 @@ const (
 	// HelperStreamTransportContract adds StreamingHttpRequest, ServerStream and
 	// DuplexStream for files that generate streaming methods.
 	HelperStreamTransportContract
-	// HelperEncodePathSegments encodes a multi-segment path variable segment by
-	// segment, so slashes in a value stay path separators.
-	HelperEncodePathSegments
 )
 
 // HelperSpec is one fixed helper's TypeScript definition.
@@ -65,17 +62,6 @@ func HelperSpecFor(kind HelperKind) HelperSpec {
 			Name:     "StreamingHttpRequest",
 			Reserved: []string{"StreamingHttpRequest", "ServerStream", "DuplexStream"},
 			Write:    WriteStreamTransportTypes,
-		}
-	case HelperEncodePathSegments:
-		return HelperSpec{
-			Name: "encodePathSegments",
-			Write: func(f *File) {
-				f.PVerbatim(`const encodePathSegments = (value: unknown): string =>
-  String(value)
-    .split("/")
-    .map(encodeURIComponent)
-    .join("/");`)
-			},
 		}
 	}
 	return HelperSpec{}

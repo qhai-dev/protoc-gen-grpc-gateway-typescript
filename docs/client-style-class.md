@@ -41,7 +41,7 @@ export class UserService {
   ): Promise<User> {
     return this.send<User>({
       ...options,
-      url: `/v1/users/${encodeURIComponent(String(request.id))}`,
+      url: `/v1/users/${request.id}`,
       method: "GET",
     });
   }
@@ -167,8 +167,7 @@ await users.GetUser({ id: "42" });
 2. 枚举 / 消息类型
 3. 按需出现的 `JsonValue`
 4. 固定的 `HttpRequestOptions` / `HttpCallOptions` / `HttpRequest`
-5. 按需出现的 `encodePathSegments`
-6. 每个有生成方法的 service 一个 `export class XxxService`
+5. 每个有生成方法的 service 一个 `export class XxxService`
 
 没有生成方法的 service 仍然只留下注释和跳过原因，不生成空 class。
 
@@ -176,7 +175,7 @@ await users.GetUser({ id: "42" });
 
 ### 5.1 模块级
 
-- 生成文件没有模块级副作用：只有类型声明、函数/类声明和按需出现的 `const` helper。
+- 生成文件没有模块级副作用：只有类型声明和类声明。
 - 如果应用完全不用某个生成文件，在 ESM + `sideEffects: false` 或 bundler 正常静态分析下，
   整个模块可以摇掉。
 - 仅 `import type` 引入类型时，编译后完全擦除，不产生运行时体积。

@@ -154,6 +154,9 @@ type Field struct {
 	// Oneof is the containing business oneof, or nil. Synthetic oneofs created
 	// for proto3 optional fields are never reported here.
 	Oneof *Oneof
+	// Required is true when a generated HTTP binding uses the field as a path
+	// variable, so its TypeScript property is emitted without `?`.
+	Required bool
 }
 
 // Oneof is a business oneof; synthetic ones are excluded.

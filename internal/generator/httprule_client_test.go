@@ -76,27 +76,28 @@ func TestRootTemplate(t *testing.T) {
 	}
 }
 
-// TestMultiSegmentPathVariable checks the segment-by-segment encoder and the
-// helper it requires.
+// TestMultiSegmentPathVariable checks that a multi-segment variable is
+// interpolated directly without a generated helper.
 func TestMultiSegmentPathVariable(t *testing.T) {
 	out := generateFromRequest(t, serviceRequest(methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule("/v1/{id=shippers/*}"))), "")
 	client := out["api/v1/thing.pb.gw.ts"]
 
-	for _, want := range []string{
-		"${encodePathSegments(request.id)}",
-		"const encodePathSegments = (value: unknown): string =>",
-	} {
-		if !strings.Contains(client, want) {
-			t.Errorf("client is missing %q\n%s", want, client)
-		}
+	if !strings.Contains(client, "url: `/v1/${request.id}`,") {
+		t.Errorf("multi-segment path variable must be interpolated directly\n%s", client)
 	}
-	if strings.Contains(client, "encodeURIComponent(String(request.id))") {
-		t.Error("a multi-segment variable must not be encoded as one token")
+	for _, unwanted := range []string{
+		"encodePathSegments",
+		"encodeURIComponent",
+	} {
+		if strings.Contains(client, unwanted) {
+			t.Errorf("generated client must not encode path variables: %q\n%s", unwanted, client)
+		}
 	}
 }
 
 // TestPathVariablesAreNotValidatedAtRuntime checks that business validation
-// stays outside the generated client: path variables are interpolated directly.
+// stays outside the generated client: path variables are required by the type
+// and interpolated directly.
 func TestPathVariablesAreNotValidatedAtRuntime(t *testing.T) {
 	out := generateFromRequest(t, serviceRequest(methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule("/v1/things/{id}"))), "")
 	client := out["api/v1/thing.pb.gw.ts"]
@@ -104,13 +105,18 @@ func TestPathVariablesAreNotValidatedAtRuntime(t *testing.T) {
 	for _, unwanted := range []string{
 		"missing required path parameter",
 		"throw new Error",
+		"encodeURIComponent",
+		"encodePathSegments",
 	} {
 		if strings.Contains(client, unwanted) {
-			t.Errorf("generated client must not add path parameter validation: %q\n%s", unwanted, client)
+			t.Errorf("generated client must not add path parameter validation or encoding: %q\n%s", unwanted, client)
 		}
 	}
-	if !strings.Contains(client, "url: `/v1/things/${encodeURIComponent(String(request.id))}`,") {
+	if !strings.Contains(client, "url: `/v1/things/${request.id}`,") {
 		t.Errorf("path variable must be interpolated directly\n%s", client)
+	}
+	if !strings.Contains(client, "export type Req = {\n  id: string;\n};") {
+		t.Errorf("path variable field must be required in the request type\n%s", client)
 	}
 }
 
@@ -125,6 +131,78 @@ func TestFixedSubTemplate(t *testing.T) {
 	}
 	if strings.Contains(client, "request.id") {
 		t.Errorf("a fixed sub-template must not use the request value\n%s", client)
+	}
+	if !strings.Contains(client, "export type Req = {\n  id?: string;\n};") {
+		t.Errorf("a fixed sub-template must leave the field optional\n%s", client)
+	}
+}
+
+// TestNestedPathVariableFieldsAreRequired checks that every field along a
+// nested path chain is required and interpolated with direct access.
+func TestNestedPathVariableFieldsAreRequired(t *testing.T) {
+	file := proto3File("api/v1/thing.proto", "api.v1")
+	file.MessageType = []*descriptorpb.DescriptorProto{
+		message("Item",
+			scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING),
+			scalarField("name", 2, descriptorpb.FieldDescriptorProto_TYPE_STRING),
+		),
+		message("Req", messageField("item", 1, ".api.v1.Item")),
+		message("Res", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+	}
+	file.Service = []*descriptorpb.ServiceDescriptorProto{{
+		Name: proto.String("ThingService"),
+		Method: []*descriptorpb.MethodDescriptorProto{
+			methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule("/v1/things/{item.id}")),
+		},
+	}}
+	req := &pluginpb.CodeGeneratorRequest{
+		FileToGenerate: []string{"api/v1/thing.proto"},
+		ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
+	}
+
+	out := generateFromRequest(t, req, "")
+	client := out["api/v1/thing.pb.gw.ts"]
+	for _, want := range []string{
+		"export type Item = {\n  id: string;\n  name?: string;\n};",
+		"export type Req = {\n  item: Item;\n};",
+		"url: `/v1/things/${request.item.id}`",
+	} {
+		if !strings.Contains(client, want) {
+			t.Errorf("client is missing %q\n%s", want, client)
+		}
+	}
+	if strings.Contains(client, "request.item?.id") || strings.Contains(client, "encodeURIComponent") {
+		t.Errorf("nested path variable must use direct access without encoding\n%s", client)
+	}
+}
+
+// TestNestedMultiSegmentPathVariableUsesDirectAccess checks that a required
+// multi-segment path chain has no optional chaining or encoding helper.
+func TestNestedMultiSegmentPathVariableUsesDirectAccess(t *testing.T) {
+	file := proto3File("api/v1/thing.proto", "api.v1")
+	file.MessageType = []*descriptorpb.DescriptorProto{
+		message("Item", scalarField("name", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+		message("Req", messageField("item", 1, ".api.v1.Item")),
+		message("Res", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+	}
+	file.Service = []*descriptorpb.ServiceDescriptorProto{{
+		Name: proto.String("ThingService"),
+		Method: []*descriptorpb.MethodDescriptorProto{
+			methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule("/v1/{item.name=shippers/*}")),
+		},
+	}}
+	req := &pluginpb.CodeGeneratorRequest{
+		FileToGenerate: []string{"api/v1/thing.proto"},
+		ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
+	}
+
+	out := generateFromRequest(t, req, "")
+	client := out["api/v1/thing.pb.gw.ts"]
+	if !strings.Contains(client, "url: `/v1/${request.item.name}`,") {
+		t.Errorf("nested multi-segment path variable must use direct access\n%s", client)
+	}
+	if strings.Contains(client, "encodePathSegments") || strings.Contains(client, "encodeURIComponent") {
+		t.Errorf("generated client must not encode path variables\n%s", client)
 	}
 }
 

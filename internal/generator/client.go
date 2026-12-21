@@ -338,15 +338,10 @@ func (b *clientBuilder) urlExpression(binding *plan.BindingPlan) string {
 			continue
 		}
 		literal.WriteString("${")
-		if pv.MultiSeg {
-			// A multi-segment value keeps its slashes literal.
-			literal.WriteString(codegen.HelperSpecFor(codegen.HelperEncodePathSegments).Name + "(")
-			literal.WriteString(codegen.AccessChain("request", pv.Access.Hops))
-			literal.WriteString(")")
+		if pv.Required {
+			literal.WriteString(codegen.RequiredAccessChain("request", pv.Access.Hops))
 		} else {
-			literal.WriteString("encodeURIComponent(String(")
 			literal.WriteString(codegen.AccessChain("request", pv.Access.Hops))
-			literal.WriteString("))")
 		}
 		literal.WriteString("}")
 	}

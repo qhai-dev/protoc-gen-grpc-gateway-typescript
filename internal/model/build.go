@@ -116,6 +116,10 @@ func (b *Builder) Build(req *pluginpb.CodeGeneratorRequest) (*Model, error) {
 		}
 	}
 
+	// Fields bound to a path variable are required in the generated request
+	// type, so the client can interpolate them without runtime validation.
+	b.markRequiredPathFields()
+
 	// Emit only the declarations reachable from generated HTTP methods. Files
 	// with no services keep every declaration as shared type modules.
 	b.retainReachable()
@@ -377,6 +381,54 @@ func (b *Builder) resolveSingular(fd protoreflect.FieldDescriptor) *Type {
 	}
 }
 
+// markRequiredPathFields marks every field along a request path variable as a
+// required TypeScript property. Oneof members stay optional because their
+// rendered union still includes an all-unset arm.
+func (b *Builder) markRequiredPathFields() {
+	for _, file := range b.model.Files {
+		for _, svc := range file.Services {
+			for _, method := range svc.Methods {
+				for _, binding := range method.Bindings {
+					for _, pv := range binding.PathVariables {
+						if pv.Literal != "" {
+							continue
+						}
+						b.markPathVariableRequired(pv)
+					}
+				}
+			}
+		}
+	}
+}
+
+func (b *Builder) markPathVariableRequired(pv *PathVariable) {
+	fields := make([]*Field, 0, len(pv.Access.Steps))
+	for _, step := range pv.Access.Steps {
+		msg := b.model.LookupMessage(step.Message)
+		if msg == nil {
+			return
+		}
+		var field *Field
+		for _, f := range msg.Fields {
+			if f.ProtoName == step.ProtoName {
+				field = f
+				break
+			}
+		}
+		if field == nil || field.Oneof != nil {
+			return
+		}
+		fields = append(fields, field)
+	}
+	if len(fields) == 0 {
+		return
+	}
+	for _, field := range fields {
+		field.Required = true
+	}
+	pv.Required = true
+}
+
 // resolveServices builds every service, method and HTTP binding of a generated
 // file.
 func (b *Builder) resolveServices(file *File) error {
@@ -499,7 +551,6 @@ func (b *Builder) buildMethod(pm protoreflect.MethodDescriptor) (*Method, error)
 			pv := &PathVariable{
 				FieldPath: v.FieldPath,
 				Access:    acc,
-				MultiSeg:  v.MultiSeg,
 				Literal:   fixedSubTemplate(v.SubSegments),
 			}
 			binding.PathVariables = append(binding.PathVariables, pv)

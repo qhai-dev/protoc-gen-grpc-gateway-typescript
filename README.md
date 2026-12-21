@@ -90,7 +90,7 @@ client in the same file:
 
 ```ts
 export type GetUserRequest = {
-  id?: string;
+  id: string;
 };
 
 // ... other messages ...
@@ -117,7 +117,7 @@ export class UserService {
   async GetUser(request: GetUserRequest, options?: HttpCallOptions): Promise<User> {
     return this.send<User>({
       ...options,
-      url: `/v1/users/${encodeURIComponent(String(request.id))}`,
+      url: `/v1/users/${request.id}`,
       method: "GET",
     });
   }
@@ -160,18 +160,19 @@ the same shape locally.
 
 Because the helpers share the file with the proto declarations, a message or enum
 named `HttpRequest`, `StreamingHttpRequest`, `HttpRequestOptions`,
-`HttpCallOptions`, `ServerStream`, `DuplexStream`, `JsonValue` or
-`encodePathSegments` is a generation error rather than a duplicate declaration
-that fails later in `tsc`. The same check rejects TypeScript keywords, type
-keywords such as `string`, and declarations that would shadow a global the file
-uses (`Record`, `Promise`, `String`, `Object`, `JSON`, `URLSearchParams`,
-`Error`, `encodeURIComponent`).
+`HttpCallOptions`, `ServerStream`, `DuplexStream` or `JsonValue` is a generation
+error rather than a duplicate declaration that fails later in `tsc`. The same
+check rejects TypeScript keywords, type keywords such as `string`, and
+declarations that would shadow a global the file uses (`Record`, `Promise`,
+`String`, `Object`, `JSON`, `URLSearchParams`, `Error`).
 
 ### HTTP rule semantics
 
-- **Path variables** are interpolated with `encodeURIComponent`. A multi-segment
-  variable (`{name=shippers/*}`) is encoded segment by segment so its slashes
-  stay literal. A path variable must be a scalar, an enum other than
+- **Path variables** are interpolated directly into the URL template, and the
+  fields they bind are required in the generated request types, so the generated
+  client needs no runtime validation, `String(...)` conversion or percent
+  encoding. Path values are inserted as-is, so callers are responsible for
+  providing URL-safe values. A path variable must be a scalar, an enum other than
   `google.protobuf.NullValue`, or an inlinable `Timestamp`, `Duration`,
   `FieldMask` or wrapper type. Repeated fields, maps, ordinary messages, `Any`,
   `Struct`, `Value`, `ListValue`, `Empty` and `HttpBody` are rejected at
@@ -279,14 +280,15 @@ message GetUserRequest {
 
 ```ts
 export type GetUserRequest = {
-  id?: string;
+  id: string;
 };
 ```
 
-Every singular field is optional: in the JSON form this SDK speaks, an unset
-scalar and a zero scalar are both absent. That is what lets a caller build a
-partial request, and it makes `0`, `false` and `""` distinguishable from "not
-set".
+Every singular field is optional unless it is bound to a path variable: in the
+JSON form this SDK speaks, an unset scalar and a zero scalar are both absent.
+That is what lets a caller build a partial request, and it makes `0`, `false`
+and `""` distinguishable from "not set". Path-bound fields are required so the
+generated URL interpolation is type-safe without runtime checks.
 
 64-bit integer fields map to `number`. The proto API should keep them within
 JavaScript's safe integer range (`Number.MAX_SAFE_INTEGER`).

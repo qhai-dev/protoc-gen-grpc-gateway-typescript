@@ -67,7 +67,7 @@ func Access(name string) string {
 
 // AccessChain renders a property chain rooted at root. The first hop uses
 // codegen.Access and later hops use optional chaining, because every singular
-// field in the generated types is optional.
+// field in the generated types is optional unless bound to a path variable.
 func AccessChain(root string, hops []string) string {
 	var b strings.Builder
 	b.WriteString(root)
@@ -84,6 +84,18 @@ func AccessChain(root string, hops []string) string {
 			b.WriteString(Quote(hop))
 			b.WriteByte(']')
 		}
+	}
+	return b.String()
+}
+
+// RequiredAccessChain renders a property chain rooted at root using direct
+// property access at every hop. Every field on the chain is required by the
+// generated type.
+func RequiredAccessChain(root string, hops []string) string {
+	var b strings.Builder
+	b.WriteString(root)
+	for _, hop := range hops {
+		b.WriteString(Access(hop))
 	}
 	return b.String()
 }

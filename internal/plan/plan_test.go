@@ -30,7 +30,6 @@ func TestBuildCollectsImportsHelpersAndReservedNames(t *testing.T) {
 	pathVar := &model.PathVariable{
 		FieldPath: httprule.FieldPath{"name"},
 		Access:    &model.Access{Hops: []string{"name"}},
-		MultiSeg:  true,
 	}
 	a.Messages = []*model.Message{req, resp}
 	a.Services = []*model.Service{{
@@ -89,7 +88,6 @@ func TestBuildCollectsImportsHelpersAndReservedNames(t *testing.T) {
 	wantHelpers := []codegen.HelperKind{
 		codegen.HelperJSONValue,
 		codegen.HelperTransportContract,
-		codegen.HelperEncodePathSegments,
 	}
 	if len(fp.Helpers) != len(wantHelpers) {
 		t.Fatalf("Helpers = %v, want %v", fp.Helpers, wantHelpers)

@@ -333,7 +333,7 @@ func TestPathVariableTypesAreValidated(t *testing.T) {
 	t.Run("timestamp allowed", func(t *testing.T) {
 		out := generateFromRequest(t, buildRequest(getRule("/v1/things/{at}")), "")
 		client := out["api/v1/thing.pb.gw.ts"]
-		if !strings.Contains(client, "url: `/v1/things/${encodeURIComponent(String(request.at))}`") {
+		if !strings.Contains(client, "url: `/v1/things/${request.at}`") {
 			t.Errorf("timestamp path variable was not encoded\n%s", client)
 		}
 	})
@@ -418,7 +418,10 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 	t.Run("value global shadow", func(t *testing.T) {
 		file := proto3File("api/v1/thing.proto", "api.v1")
 		file.MessageType = []*descriptorpb.DescriptorProto{
-			message("Req", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+			message("Req",
+				scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING),
+				scalarField("name", 2, descriptorpb.FieldDescriptorProto_TYPE_STRING),
+			),
 			message("Res", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
 		}
 		file.Service = []*descriptorpb.ServiceDescriptorProto{{
