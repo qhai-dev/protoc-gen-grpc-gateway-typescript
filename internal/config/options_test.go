@@ -7,12 +7,12 @@ import (
 
 func TestParseAppliesParametersAndMappings(t *testing.T) {
 	o := Default()
-	err := o.Parse("long_type=number,Mfoo.proto=@acme/foo;x,streaming=skip")
+	err := o.Parse("enum_style=const,Mfoo.proto=@acme/foo;x,streaming=skip")
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	if o.LongType != LongTypeNumber {
-		t.Errorf("LongType = %q", o.LongType)
+	if o.EnumStyle != EnumStyleConst {
+		t.Errorf("EnumStyle = %q", o.EnumStyle)
 	}
 	if o.Streaming != StreamingSkip {
 		t.Errorf("Streaming = %q", o.Streaming)
@@ -32,8 +32,15 @@ func TestParseRejectsClientStyleParameter(t *testing.T) {
 	}
 }
 
+func TestParseRejectsLongTypeParameter(t *testing.T) {
+	err := Default().Parse("long_type=number")
+	if err == nil || !strings.Contains(err.Error(), "unknown parameter") {
+		t.Fatalf("expected long_type to be an unknown parameter, got %v", err)
+	}
+}
+
 func TestParseRejectsRepeatedParameter(t *testing.T) {
-	err := Default().Parse("long_type=string,long_type=number")
+	err := Default().Parse("streaming=skip,streaming=error")
 	if err == nil || !strings.Contains(err.Error(), "given more than once") {
 		t.Fatalf("expected a duplicate-parameter error, got %v", err)
 	}
@@ -51,10 +58,10 @@ func TestParseAllowsRepeatedModuleMapping(t *testing.T) {
 
 func TestParseResetsSeenBetweenCalls(t *testing.T) {
 	o := Default()
-	if err := o.Parse("long_type=number,Mfoo.proto=@acme/a"); err != nil {
+	if err := o.Parse("enum_style=const,Mfoo.proto=@acme/a"); err != nil {
 		t.Fatalf("first Parse: %v", err)
 	}
-	if err := o.Parse("long_type=number"); err != nil {
+	if err := o.Parse("enum_style=const"); err != nil {
 		t.Fatalf("second Parse must not report the previous call's parameter: %v", err)
 	}
 	if _, ok := o.ModuleMap["foo.proto"]; ok {
@@ -64,17 +71,17 @@ func TestParseResetsSeenBetweenCalls(t *testing.T) {
 
 func TestParseResetsAllFieldsToDefaults(t *testing.T) {
 	o := Default()
-	if err := o.Parse("long_type=number,enum_style=enum,Mfoo.proto=@acme/a"); err != nil {
+	if err := o.Parse("enum_style=enum,oneof_style=flat,Mfoo.proto=@acme/a"); err != nil {
 		t.Fatalf("first Parse: %v", err)
 	}
 	if err := o.Parse("streaming=skip"); err != nil {
 		t.Fatalf("second Parse: %v", err)
 	}
-	if o.LongType != LongTypeString {
-		t.Errorf("LongType = %q, want default string", o.LongType)
-	}
 	if o.EnumStyle != EnumStyleUnion {
 		t.Errorf("EnumStyle = %q, want default union", o.EnumStyle)
+	}
+	if o.OneofStyle != OneofStyleUnion {
+		t.Errorf("OneofStyle = %q, want default union", o.OneofStyle)
 	}
 	if o.Streaming != StreamingSkip {
 		t.Errorf("Streaming = %q, want skip", o.Streaming)
@@ -86,14 +93,14 @@ func TestParseResetsAllFieldsToDefaults(t *testing.T) {
 
 func TestParseFailureLeavesPreviousState(t *testing.T) {
 	o := Default()
-	if err := o.Parse("long_type=number,Mfoo.proto=@acme/a"); err != nil {
+	if err := o.Parse("enum_style=enum,Mfoo.proto=@acme/a"); err != nil {
 		t.Fatalf("first Parse: %v", err)
 	}
 	if err := o.Parse("streaming=skip,strict_http=maybe"); err == nil {
 		t.Fatal("expected a parse error")
 	}
-	if o.LongType != LongTypeNumber {
-		t.Errorf("LongType = %q, want the previous number value", o.LongType)
+	if o.EnumStyle != EnumStyleEnum {
+		t.Errorf("EnumStyle = %q, want the previous enum value", o.EnumStyle)
 	}
 	if o.Streaming != StreamingGenerate {
 		t.Errorf("Streaming = %q, failed Parse must not apply earlier parameters", o.Streaming)
@@ -103,11 +110,9 @@ func TestParseFailureLeavesPreviousState(t *testing.T) {
 	}
 }
 
-func TestValidateRejectsNonIdentifierNestedSeparator(t *testing.T) {
-	o := Default()
-	o.NestedNameSeparator = "-"
-	err := o.Validate()
-	if err == nil || !strings.Contains(err.Error(), "identifier") {
-		t.Fatalf("expected an identifier-character error, got %v", err)
+func TestParseRejectsNestedNameSeparatorParameter(t *testing.T) {
+	err := Default().Parse("nested_name_separator=$")
+	if err == nil || !strings.Contains(err.Error(), "unknown parameter") {
+		t.Fatalf("expected nested_name_separator to be an unknown parameter, got %v", err)
 	}
 }

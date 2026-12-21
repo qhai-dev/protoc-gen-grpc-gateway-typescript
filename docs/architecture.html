@@ -588,7 +588,7 @@
       <div class="table-wrap" style="margin-top:12px">
         <table>
           <tbody>
-            <tr><td><code>options.go</code></td><td><code>Options</code>、<code>Default</code>、<code>Parse</code>、<code>Set</code>、<code>Validate</code> 和具名模式常量；import 扩展名、<code>use_proto_names</code>、<code>long_type</code>、<code>enum_style</code>、<code>oneof_style</code>、<code>M</code> 映射等全部字段。</td></tr>
+            <tr><td><code>options.go</code></td><td><code>Options</code>、<code>Default</code>、<code>Parse</code>、<code>Set</code>、<code>Validate</code> 和具名模式常量；import 扩展名、<code>use_proto_names</code>、<code>enum_style</code>、<code>oneof_style</code>、<code>M</code> 映射等全部字段。</td></tr>
           </tbody>
         </table>
       </div>
@@ -858,7 +858,7 @@
       <strong>建模型。</strong>
       <code>generator.GenerateAll</code> 调用 <code>model.NewBuilder(cfg).Build(p)</code>。
       <code>Build</code> 先给每个 proto 建 <code>File</code>，再索引所有 message / enum
-      并计算 <code>TSName</code>，然后解析生成文件的字段和 service，完成可达性裁剪后再检查同名冲突。
+      并记录嵌套类型路径 <code>TSPath</code>（渲染时放入外层 message 的 namespace），然后解析生成文件的字段和 service，完成可达性裁剪后再检查同名冲突。
       没有 service 的文件作为共享类型模块保留全部声明，并把它们引用的类型在 service 文件里也保留下来。
     </li>
     <li>

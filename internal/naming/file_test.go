@@ -115,23 +115,3 @@ func TestImportAlias(t *testing.T) {
 		}
 	}
 }
-
-func TestOptionsRejectBigint(t *testing.T) {
-	// JSON has no bigint representation, so 64-bit integers are string or number.
-	o := config.Default()
-	o.LongType = "bigint"
-	if err := o.Validate(); err == nil {
-		t.Error("expected an error for long_type=bigint")
-	}
-}
-
-func TestNestedNameSeparator(t *testing.T) {
-	o := config.Default()
-	if got := TypeName(o, []string{"Outer", "Inner"}); got != "Outer_Inner" {
-		t.Errorf("TypeName = %q", got)
-	}
-	o.NestedNameSeparator = "$"
-	if got := TypeName(o, []string{"Outer", "Inner"}); got != "Outer$Inner" {
-		t.Errorf("TypeName with custom separator = %q", got)
-	}
-}

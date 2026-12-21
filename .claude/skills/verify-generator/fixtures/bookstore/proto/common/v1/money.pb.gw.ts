@@ -13,7 +13,7 @@ export type Money = {
   /**
    * units is the whole part of the amount.
    */
-  units?: string;
+  units?: number;
   /**
    * nanos is the fractional part, in billionths.
    */

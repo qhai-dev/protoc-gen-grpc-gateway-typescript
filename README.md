@@ -293,6 +293,14 @@ scalar and a zero scalar are both absent. That is what lets a caller build a
 partial request, and it makes `0`, `false` and `""` distinguishable from "not
 set".
 
+64-bit integer fields map to `number`. The proto API should keep them within
+JavaScript's safe integer range (`Number.MAX_SAFE_INTEGER`).
+
+Nested proto types keep their nesting in TypeScript through namespace merging:
+`Outer.Inner` is emitted as `export type Outer = ...` plus
+`export namespace Outer { export type Inner = ... }`, and references are
+written `Outer.Inner`.
+
 ## Options
 
 | Option | Default | Meaning |
@@ -302,8 +310,6 @@ set".
 | `streaming` | `generate` | `generate` emits server and bidi streaming; `skip` leaves a comment; `error` fails generation |
 | `import_extension` | (empty) | extension appended to relative imports |
 | `use_proto_names` | `false` | emit proto field names instead of `json_name` |
-| `long_type` | `string` | `string` or `number` for 64-bit integers |
-| `nested_name_separator` | `_` | `Outer_Inner` separator |
 | `enum_style` | `union` | `union`, `const` or `enum` |
 | `oneof_style` | `union` | `union` or `flat` |
 | `emit_comments` | `true` | render proto leading comments as JSDoc |
@@ -314,7 +320,7 @@ default `emit` keeps a header-only file so Bazel can declare outputs ahead of
 time.
 
 For `M<proto>=<module>`, the external module must export each mapped type under
-the same TypeScript name this plugin would give it (`Outer_Inner` for nested
+the same TypeScript name this plugin would give it (`Outer.Inner` for nested
 types): imports are namespace-qualified (`x.TypeName`), and the mapping only
 replaces the module specifier, not the type names. Mappings are read from the
 raw request parameter before protogen sees (and consumes) them, and an explicit

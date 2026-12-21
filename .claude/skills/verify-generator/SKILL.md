@@ -81,7 +81,7 @@ bash .claude/skills/verify-generator/scripts/verify.sh execute "$RUN" driver.ts
 
 `execute` compiles the run directory to `$RUN/dist` and runs `node $RUN/dist/driver.js`; its log holds the tsc and node exit codes and the driver's stdout.
 
-Error paths are driven the same way: an invalid parameter or annotation makes protoc exit 1 with `--ts_out: <message>` in `gen.log` (the plugin itself exits 0 and reports the error in `CodeGeneratorResponse.error`, which is what protoc and Buf expect). Example: `<param>` = `long_type=bigint`.
+Error paths are driven the same way: an invalid parameter or annotation makes protoc exit 1 with `--ts_out: <message>` in `gen.log` (the plugin itself exits 0 and reports the error in `CodeGeneratorResponse.error`, which is what protoc and Buf expect). Example: `<param>` = `enum_style=bad`.
 
 See `features/README.md` for the feature map and one file per user-facing feature.
 

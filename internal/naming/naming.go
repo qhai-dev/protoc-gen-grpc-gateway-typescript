@@ -1,10 +1,6 @@
 package naming
 
-import (
-	"strings"
-
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
-)
+import "github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 
 // FieldName returns the property name emitted for a proto field.
 //
@@ -15,10 +11,4 @@ func FieldName(o *config.Options, jsonName, protoName string) string {
 		return protoName
 	}
 	return jsonName
-}
-
-// TypeName builds the TypeScript name for a message or enum, folding nesting
-// into the name protoc-gen-go style: Outer_Inner.
-func TypeName(o *config.Options, parts []string) string {
-	return strings.Join(parts, o.NestedNameSeparator)
 }

@@ -59,7 +59,7 @@ export type ListBooksRequest = {
   /**
    * min_units is the minimum number of units in stock.
    */
-  minUnits?: string;
+  minUnits?: number;
   /**
    * updated_after filters by last update time.
    */

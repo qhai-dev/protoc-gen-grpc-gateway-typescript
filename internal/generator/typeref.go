@@ -6,7 +6,6 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/model"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/plan"
 )
@@ -15,16 +14,15 @@ import (
 // file. Imports and helper needs were decided by the plan; the renderer only
 // resolves names.
 type Renderer struct {
-	cfg *config.Options
-	fp  *plan.FilePlan
+	fp *plan.FilePlan
 	// local maps a proto type name to the TypeScript name declared in the types
 	// file of the same proto.
 	local map[protoreflect.FullName]string
 }
 
 // NewRenderer starts a renderer for one output file.
-func NewRenderer(cfg *config.Options, fp *plan.FilePlan, local map[protoreflect.FullName]string) *Renderer {
-	return &Renderer{cfg: cfg, fp: fp, local: local}
+func NewRenderer(fp *plan.FilePlan, local map[protoreflect.FullName]string) *Renderer {
+	return &Renderer{fp: fp, local: local}
 }
 
 // Type renders a field's type, adding [] for repeated fields.
@@ -100,13 +98,9 @@ func (r *Renderer) wkt(w model.WKT) (string, error) {
 		return "JsonValue[]", nil
 	case model.WKTAny:
 		return `{ "@type": string; [key: string]: unknown }`, nil
-	case model.WKTDoubleValue, model.WKTFloatValue, model.WKTInt32Value, model.WKTUInt32Value:
+	case model.WKTDoubleValue, model.WKTFloatValue, model.WKTInt32Value, model.WKTUInt32Value,
+		model.WKTInt64Value, model.WKTUInt64Value:
 		return "number | null", nil
-	case model.WKTInt64Value, model.WKTUInt64Value:
-		if r.cfg.LongType == config.LongTypeNumber {
-			return "number | null", nil
-		}
-		return "string | null", nil
 	case model.WKTBoolValue:
 		return "boolean | null", nil
 	case model.WKTStringValue, model.WKTBytesValue:
@@ -121,17 +115,10 @@ func (r *Renderer) scalar(t *model.Type) (string, error) {
 	switch t.Scalar {
 	case protoreflect.DoubleKind, protoreflect.FloatKind,
 		protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Sfixed32Kind,
-		protoreflect.Uint32Kind, protoreflect.Fixed32Kind:
-		return "number", nil
-
-	case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind,
+		protoreflect.Uint32Kind, protoreflect.Fixed32Kind,
+		protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind,
 		protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
-		// Matches protojson, which writes 64-bit integers as strings to avoid
-		// precision loss past Number.MAX_SAFE_INTEGER.
-		if r.cfg.LongType == config.LongTypeNumber {
-			return "number", nil
-		}
-		return "string", nil
+		return "number", nil
 
 	case protoreflect.BoolKind:
 		return "boolean", nil
@@ -160,7 +147,7 @@ func (r *Renderer) message(m *model.Message) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("message %s has no import alias", m.FullName)
 	}
-	return alias + "." + m.TSName, nil
+	return alias + "." + m.TSQualifiedName(), nil
 }
 
 // enum renders an enum reference using the alias assigned by the plan.
@@ -181,5 +168,5 @@ func (r *Renderer) enum(e *model.Enum) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("enum %s has no import alias", e.FullName)
 	}
-	return alias + "." + e.TSName, nil
+	return alias + "." + e.TSQualifiedName(), nil
 }

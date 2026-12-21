@@ -181,14 +181,17 @@ func buildFile(f *model.File, cfg *config.Options, generated map[string]bool) (*
 		return nil, err
 	}
 
-	// Reserve every top-level identifier, helper name and TypeScript global the
-	// file uses before assigning import aliases, so an imported file cannot
-	// shadow a local declaration, a generated helper or a global such as Record.
+	// Reserve every top-level identifier, nested simple name, helper name and
+	// TypeScript global the file uses before assigning import aliases, so an
+	// imported file cannot shadow a local declaration, a generated helper or a
+	// global such as Record. Nested simple names are reserved too because a
+	// namespace body can shadow an import alias used inside it.
 	importSet := codegen.NewImportSet()
 	usedTypes, usedValues := usedTypeScriptGlobals(fp, cfg)
 	reservedNames := slices.Concat(
 		slices.Collect(maps.Keys(fp.reserved)),
 		slices.Collect(maps.Keys(declared)),
+		slices.Collect(maps.Keys(declarationSimpleNames(fp))),
 		slices.Collect(maps.Keys(usedTypes)),
 		slices.Collect(maps.Keys(usedValues)),
 	)
@@ -322,8 +325,29 @@ func buildServices(f *model.File) ([]*ServicePlan, bool, bool, bool, error) {
 	return out, transport, streaming, multiSeg, nil
 }
 
-// declaredNames collects the top-level TypeScript identifiers the file emits.
+// declaredNames collects the top-level TypeScript identifiers the file emits:
+// each declaration's namespace root plus every service class.
 func declaredNames(fp *FilePlan) map[string]bool {
+	names := map[string]bool{}
+	for _, d := range fp.Declarations {
+		switch d.Kind {
+		case DeclarationMessage:
+			names[d.Message.TSRootName()] = true
+		case DeclarationEnum:
+			names[d.Enum.TSRootName()] = true
+		}
+	}
+	for _, svc := range fp.Services {
+		if hasBindings(svc) {
+			names[svc.Name] = true
+		}
+	}
+	return names
+}
+
+// declarationSimpleNames collects every emitted message and enum's simple name,
+// including nested declarations that live inside a namespace.
+func declarationSimpleNames(fp *FilePlan) map[string]bool {
 	names := map[string]bool{}
 	for _, d := range fp.Declarations {
 		switch d.Kind {
@@ -333,9 +357,23 @@ func declaredNames(fp *FilePlan) map[string]bool {
 			names[d.Enum.TSName] = true
 		}
 	}
-	for _, svc := range fp.Services {
-		if hasBindings(svc) {
-			names[svc.Name] = true
+	return names
+}
+
+// nestedDeclarationNames returns the simple names of declarations below the
+// file scope, which are emitted inside a namespace.
+func nestedDeclarationNames(fp *FilePlan) map[string]bool {
+	names := map[string]bool{}
+	for _, d := range fp.Declarations {
+		switch d.Kind {
+		case DeclarationMessage:
+			if len(d.Message.TSPath) > 1 {
+				names[d.Message.TSName] = true
+			}
+		case DeclarationEnum:
+			if len(d.Enum.TSPath) > 1 {
+				names[d.Enum.TSName] = true
+			}
 		}
 	}
 	return names
@@ -383,15 +421,17 @@ func checkHelperCollisions(protoPath string, reserved, declared map[string]bool)
 	return nil
 }
 
-// checkTypeScriptNameCollisions rejects top-level declarations that are
-// TypeScript keywords or that shadow global types and values used by the
-// generated file. A message named Record would turn every map type into a
-// reference to the local non-generic Record alias.
+// checkTypeScriptNameCollisions rejects declarations that are TypeScript
+// keywords or that shadow global types and values used by the generated file.
+// A message named Record would turn every map type into a reference to the
+// local non-generic Record alias.
 func checkTypeScriptNameCollisions(protoPath string, fp *FilePlan, cfg *config.Options) error {
 	typeNames, valueNames := emittedNamespaces(fp, cfg)
+	nested := nestedDeclarationNames(fp)
 
 	all := maps.Clone(typeNames)
 	maps.Copy(all, valueNames)
+	maps.Copy(all, nested)
 	for _, name := range slices.Sorted(maps.Keys(all)) {
 		if naming.IsReservedIdentifier(name) {
 			return fmt.Errorf(
@@ -400,7 +440,21 @@ func checkTypeScriptNameCollisions(protoPath string, fp *FilePlan, cfg *config.O
 			)
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(typeNames)) {
+	// Inside a namespace, an unqualified reference to a top-level type resolves
+	// to a nested declaration of the same simple name. Reject that shadowing
+	// instead of silently changing which type a field refers to.
+	topLevel := declaredNames(fp)
+	for _, name := range slices.Sorted(maps.Keys(nested)) {
+		if topLevel[name] {
+			return fmt.Errorf(
+				"%s: nested declaration %q shadows a top-level declaration of the same name inside its namespace; rename it in the proto",
+				protoPath, name,
+			)
+		}
+	}
+	allTypes := maps.Clone(typeNames)
+	maps.Copy(allTypes, nested)
+	for _, name := range slices.Sorted(maps.Keys(allTypes)) {
 		if naming.IsReservedTypeName(name) {
 			return fmt.Errorf(
 				"%s: declaration %q is a TypeScript type keyword and cannot name a type; rename it in the proto",
@@ -411,7 +465,7 @@ func checkTypeScriptNameCollisions(protoPath string, fp *FilePlan, cfg *config.O
 
 	usedTypes, usedValues := usedTypeScriptGlobals(fp, cfg)
 	for _, name := range slices.Sorted(maps.Keys(usedTypes)) {
-		if typeNames[name] {
+		if typeNames[name] || (name == "Record" && nested[name]) {
 			return fmt.Errorf(
 				"%s: declaration %q shadows TypeScript type %q used by generated code; rename it in the proto",
 				protoPath, name, name,
@@ -426,22 +480,29 @@ func checkTypeScriptNameCollisions(protoPath string, fp *FilePlan, cfg *config.O
 			)
 		}
 	}
+	if fp.HasHelper(codegen.HelperJSONValue) && nested["JsonValue"] {
+		return fmt.Errorf(
+			"%s: declaration %q collides with a generated helper of the same name; rename it in the proto",
+			protoPath, "JsonValue",
+		)
+	}
 	return nil
 }
 
 // emittedNamespaces returns the top-level type-namespace and value-namespace
-// names the file will declare.
+// names the file will declare. A nested enum with a runtime value makes its
+// namespace root a runtime value too.
 func emittedNamespaces(fp *FilePlan, cfg *config.Options) (typeNames, valueNames map[string]bool) {
 	typeNames = map[string]bool{}
 	valueNames = map[string]bool{}
 	for _, d := range fp.Declarations {
 		switch d.Kind {
 		case DeclarationMessage:
-			typeNames[d.Message.TSName] = true
+			typeNames[d.Message.TSRootName()] = true
 		case DeclarationEnum:
-			typeNames[d.Enum.TSName] = true
+			typeNames[d.Enum.TSRootName()] = true
 			if cfg.EnumStyle != config.EnumStyleUnion {
-				valueNames[d.Enum.TSName] = true
+				valueNames[d.Enum.TSRootName()] = true
 			}
 		}
 	}

@@ -58,7 +58,7 @@ export async function runExample(): Promise<void> {
     orderBy: ["title", "publishedAt"],
     labels: { floor: "2" },
     includeOutOfStock: false,
-    minUnits: "3", // int64 is a string by default
+    minUnits: 3, // int64 maps to number
     updatedAfter: "2024-06-01T00:00:00Z",
   });
   console.log(page.books?.length, page.nextPageToken);

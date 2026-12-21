@@ -58,7 +58,7 @@ await bookstore.ListBooks({
   orderBy: ["title", "publishedAt"],
   labels: { floor: "2" },
   includeOutOfStock: false,
-  minUnits: "3",
+  minUnits: 3,
   updatedAfter: "2024-06-01T00:00:00Z",
 });
 try {
