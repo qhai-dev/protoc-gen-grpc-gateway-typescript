@@ -1,14 +1,20 @@
 package naming
 
-import "github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
+import (
+	"github.com/iancoleman/strcase"
+
+	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
+)
 
 // FieldName returns the property name emitted for a proto field.
 //
-// protojson accepts both names on input, but the response side depends on the
-// gateway marshaler, so use_proto_names must match the gateway's configuration.
-func FieldName(o *config.Options, jsonName, protoName string) string {
+// Like protoc-gen-grpc-gateway-ts, the default is lowerCamelCase derived from
+// the proto field name, not the descriptor's json_name; use_proto_names keeps
+// the proto field name as written. The gateway marshaler must be configured to
+// match so response fields use the same spelling.
+func FieldName(o *config.Options, protoName string) string {
 	if o.UseProtoNames {
 		return protoName
 	}
-	return jsonName
+	return strcase.ToLowerCamel(protoName)
 }

@@ -8,7 +8,7 @@ type Kind int
 const (
 	// KindScalar is a proto scalar that maps to a TypeScript primitive.
 	KindScalar Kind = iota
-	// KindEnum maps to a string literal union by default.
+	// KindEnum maps to a TypeScript enum with string values.
 	KindEnum
 	// KindMessage is a named message type, or an inlined well-known type.
 	KindMessage

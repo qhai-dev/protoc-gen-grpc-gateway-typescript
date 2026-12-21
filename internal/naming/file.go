@@ -35,12 +35,6 @@ func OutputFile(protoPath string) string {
 // descriptors exist only to carry annotations.
 func ImportPath(o *config.Options, sourceProto, targetProto string) (spec, alias string, ok bool) {
 	alias = ImportAlias(targetProto)
-	if module, mapped := o.ModuleMap[targetProto]; mapped {
-		// An explicit mapping overrides the default skip list, so a non-inlined
-		// google API or protobuf type can live in an external module.
-		// Package specifiers never get the relative import extension.
-		return module, alias, true
-	}
 	if SkipProto(targetProto) {
 		return "", "", false
 	}
@@ -187,8 +181,7 @@ var reservedTypeAliases = map[string]bool{
 // SkipProto reports whether a proto file is deliberately outside the generated
 // set. The listed files are the well-known type files the generator inlines and
 // the google.api annotation descriptors. Other google/api and google/protobuf
-// protos are ordinary files: they can be generated, or mapped to an external
-// module with M<proto>=<module>.
+// protos are ordinary files that can be generated normally.
 func SkipProto(protoPath string) bool {
 	return skippedProtos[protoPath]
 }

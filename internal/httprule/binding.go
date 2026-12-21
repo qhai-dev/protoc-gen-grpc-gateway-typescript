@@ -17,17 +17,13 @@ type Rule struct {
 	ResponseBody FieldPath
 }
 
-// Rules returns every google.api.http rule attached to a method: the primary
-// rule first, then additional_bindings in declaration order. When
-// includeAdditional is false, additional bindings are not parsed or validated,
-// matching additional_bindings=ignore.
-//
-// Nested additional_bindings are ignored, matching the gateway: the field is not
-// recursive in the proto definition and the gateway only reads one level.
+// Rules returns the primary google.api.http rule attached to a method. Extra
+// additional_bindings are ignored: one RPC maps to one generated client method,
+// using the primary binding only.
 //
 // Rules parses syntax only. Field resolution and canonicalization happen once in
 // the model, against the request/response descriptors.
-func Rules(method protoreflect.MethodDescriptor, includeAdditional bool) ([]*Rule, error) {
+func Rules(method protoreflect.MethodDescriptor) ([]*Rule, error) {
 	opts := method.Options()
 	if opts == nil || !proto.HasExtension(opts, annotations.E_Http) {
 		return nil, nil
@@ -41,23 +37,7 @@ func Rules(method protoreflect.MethodDescriptor, includeAdditional bool) ([]*Rul
 	if err != nil {
 		return nil, err
 	}
-	rules := []*Rule{primary}
-	if !includeAdditional {
-		return rules, nil
-	}
-	for i, extra := range rule.GetAdditionalBindings() {
-		if len(extra.GetAdditionalBindings()) > 0 {
-			return nil, fmt.Errorf(
-				"%s: additional_bindings cannot be nested (binding %d)", method.FullName(), i+2,
-			)
-		}
-		r, err := parseRule(method, extra, i+1)
-		if err != nil {
-			return nil, err
-		}
-		rules = append(rules, r)
-	}
-	return rules, nil
+	return []*Rule{primary}, nil
 }
 
 func parseRule(method protoreflect.MethodDescriptor, rule *annotations.HttpRule, index int) (*Rule, error) {

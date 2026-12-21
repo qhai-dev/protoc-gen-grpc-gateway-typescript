@@ -49,8 +49,8 @@ npm run typecheck
 | Query: Timestamp | `ListBooks` → `filter.publishedAfter`, `updatedAfter` as RFC3339 strings |
 | `body: "*"` | `admin.CreateShelf` → `body: request` |
 | `body: "field"` | `CreateBook` → `body: request.book`; `MoveBook` → `body: request.destination` |
-| `response_body` | `GetBook` / `GetBookBinding2` return `Book`, not `GetBookResponse` |
-| `additional_bindings` | `GetBookBinding2` → `/v1/isbn/{isbn}`, with its own query fields |
+| `response_body` | `GetBook` returns `Book`, not `GetBookResponse` |
+| `additional_bindings` | ignored; only the primary `GetBook` binding is generated |
 | Cross-file, same package | `bookstore.pb.gw.ts` imports `./types.pb.gw.js` |
 | Cross-package | `types.pb.gw.ts` imports `../../common/v1/money.pb.gw.js` |
 | `google.protobuf.Struct` | `GetShelfStats` returns `Record<string, JsonValue>`; the file declares `JsonValue` |
@@ -61,7 +61,7 @@ npm run typecheck
 | oneof | `Book.availability` is a union with an all-unset arm |
 | `optional` | `Book.rating`, `Shelf.description` stay plain optional properties |
 | map field | `Shelf.labels`, `Book.attributes` |
-| enum | `Genre` is a string union |
+| enum | `Genre` is a TypeScript `enum` with string values (`Genre.GENRE_TECHNICAL`) |
 | Server streaming | `WatchBooks` is generated as `ServerStream<Event>` |
 | Client streaming | `ImportBooks` skipped with a comment |
 | No HTTP annotation | `Ping` skipped with a comment |
@@ -131,9 +131,10 @@ runtime module and no import to keep in sync.
 
 ## Notes
 
-- Query keys use the emitted field names (JSON names by default, proto names
-  with `use_proto_names=true`). Nested fields use dots, repeated fields repeat
-  the key, and maps use the bracket form the gateway parses.
+- Query keys use the emitted field names (lowerCamelCase derived from proto
+  field names by default, proto names with `use_proto_names=true`). Nested
+  fields use dots, repeated fields repeat the key, and maps use the bracket form
+  the gateway parses.
 - Only `null`/`undefined` are omitted from the query string, so `0`, `false`
   and `""` still reach the server.
 - `int64` maps to `number` (`minUnits`, `Money.units`). Keep 64-bit values within JavaScript's safe integer range.

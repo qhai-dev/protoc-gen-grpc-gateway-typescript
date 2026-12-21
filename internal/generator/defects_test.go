@@ -277,16 +277,15 @@ func TestServiceClassNameCollidesWithHelper(t *testing.T) {
 	}
 }
 
-// TestIgnoredAdditionalBindingsAreNotValidated checks that
-// additional_bindings=ignore skips parsing and field resolution for bindings
-// that will never be emitted.
-func TestIgnoredAdditionalBindingsAreNotValidated(t *testing.T) {
+// TestAdditionalBindingsAreNotValidated checks that additional bindings are
+// ignored without parsing or field resolution, since they are never emitted.
+func TestAdditionalBindingsAreNotValidated(t *testing.T) {
 	rule := getRule("/v1/things/{id}")
 	rule.AdditionalBindings = []*annotations.HttpRule{getRule("/v1/other/{missing}")}
 
 	out := generateFromRequest(t, serviceRequest(
 		methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", rule),
-	), "additional_bindings=ignore")
+	), "")
 	client := out["api/v1/thing.pb.gw.ts"]
 	if !strings.Contains(client, "GetThing(request: Req, options?: HttpCallOptions)") {
 		t.Errorf("primary binding was not generated:\n%s", client)

@@ -34,6 +34,7 @@ Preconditions:
 
 ```ts
 import { BookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
+import { Genre } from "./proto/bookstore/v1/types.pb.gw.js";
 import type { HttpRequest, HttpRequestOptions } from "./proto/bookstore/v1/bookstore.pb.gw.js";
 
 const calls: Array<Pick<HttpRequestOptions, "method" | "url" | "body">> = [];
@@ -49,7 +50,7 @@ await bookstore.ListBooks({
   shelf: "shelves/1",
   pageSize: 0,
   filter: {
-    genre: "GENRE_TECHNICAL",
+    genre: Genre.GENRE_TECHNICAL,
     author: { name: "Ada" },
     tags: ["a", "b"],
     attributes: { lang: "en" },

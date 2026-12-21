@@ -58,18 +58,6 @@ func TestImportSameDirectory(t *testing.T) {
 	}
 }
 
-func TestModuleMapBeatsRelativePath(t *testing.T) {
-	o := config.Default()
-	o.ImportExtension = ".js"
-	o.ModuleMap["google/type/money.proto"] = "@acme/grpc-types/google/type/money"
-
-	spec, _, _ := ImportPath(o, "user/v1/user.proto", "google/type/money.proto")
-	// A package specifier never gets the relative import extension.
-	if spec != "@acme/grpc-types/google/type/money" {
-		t.Errorf("spec = %q", spec)
-	}
-}
-
 func TestSkipProto(t *testing.T) {
 	for _, p := range []string{
 		"google/protobuf/timestamp.proto",
@@ -86,15 +74,6 @@ func TestSkipProto(t *testing.T) {
 		if SkipProto(p) {
 			t.Errorf("SkipProto(%q) = true, want false", p)
 		}
-	}
-}
-
-func TestModuleMapOverridesSkipProto(t *testing.T) {
-	o := config.Default()
-	o.ModuleMap["google/api/httpbody.proto"] = "@acme/httpbody"
-	spec, _, ok := ImportPath(o, "api/v1/raw.proto", "google/api/httpbody.proto")
-	if !ok || spec != "@acme/httpbody" {
-		t.Errorf("ImportPath = %q, %v; want @acme/httpbody, true", spec, ok)
 	}
 }
 

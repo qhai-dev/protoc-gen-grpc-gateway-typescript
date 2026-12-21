@@ -4,6 +4,7 @@ import { createFetchClient, HttpError } from "./transport.js";
 import type { HttpRequest, HttpRequestOptions } from "./transport.js";
 import { BookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
 import { ShelfAdminService } from "./proto/bookstore/v1/admin.pb.gw.js";
+import { Genre } from "./proto/bookstore/v1/types.pb.gw.js";
 
 /**
  * A transport wrapper: the generated clients only know HttpRequest, so auth,
@@ -47,7 +48,7 @@ export async function runExample(): Promise<void> {
     pageSize: 20,
     pageToken: "",
     filter: {
-      genre: "GENRE_TECHNICAL",
+      genre: Genre.GENRE_TECHNICAL,
       author: { name: "Ada" },
       publishedAfter: "2024-01-01T00:00:00Z",
       minPrice: 9.99,
@@ -67,16 +68,10 @@ export async function runExample(): Promise<void> {
   const book = await bookstore.GetBook({ shelf: "shelves/1", bookId: "42" });
   console.log(book.title);
 
-  // The additional binding: GET /v1/isbn/{isbn}, also response_body: "book".
-  // Its query parameters are derived from its own bound path, so shelf and
-  // bookId are optional here and isbn is required.
-  const byIsbn = await bookstore.GetBookBinding2({ isbn: "978-0-00-000000-0" });
-  console.log(byIsbn.title);
-
   // POST /v1/shelves/{shelf}/books, body: "book"
   const created = await bookstore.CreateBook({
     shelf: "shelves/1",
-    book: { title: "New Book", genre: "GENRE_FICTION" },
+    book: { title: "New Book", genre: Genre.GENRE_FICTION },
   });
   console.log(created.name);
 
@@ -98,7 +93,7 @@ export async function runExample(): Promise<void> {
   // GET /v1/books:search — a verb after a literal path, with query parameters.
   const found = await bookstore.SearchBooks({
     query: "typescript",
-    filter: { genre: "GENRE_TECHNICAL" },
+    filter: { genre: Genre.GENRE_TECHNICAL },
     pageSize: 10,
   });
   console.log(found.books?.length);

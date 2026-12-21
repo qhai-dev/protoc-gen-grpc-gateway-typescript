@@ -31,7 +31,7 @@ Reproducible with Go 1.27.3 (the module requires Go 1.23; dependencies are pinne
 
 `internal/verify/partition_fuzz_test.go` builds a fixed synthetic proto — `Req` with top-level scalars, snake_case fields with camelCase JSON names (`book_id`/`bookId`, `user.display_name`/`user.displayName`), nested messages, repeated, map, enum and `google.protobuf.Timestamp` — and a service method whose `google.api.http` path and body strings come from the fuzzer (plus `use_proto_names`). Each input runs through:
 
-1. `plugin.Handle` (`internal/plugin/run.go`) — parameter parsing, `prepareRequest`, `protogen.Options.New`, response assembly.
+1. `plugin.Handle` (`internal/plugin/run.go`) — parameter parsing, generation callback, response assembly.
 2. `model.NewBuilder(cfg).Build(p)` — the exact call `generator.GenerateAll` makes (`internal/generator/pipeline.go`), with `cfg := config.Default()` parsed by `plugin.Handle`; it runs `httprule.Rules` → canonicalization (`resolveFields` / `canonicalTemplate` / `canonicalFieldPath`) → `QueryLeaves` / `ResolveAccess` and fills `Binding.Segments`, `Binding.PathVariables`, `BodyAccess` and `QueryFields`. `plan.Build` and the renderer consume this resolved model without re-resolving fields.
 3. `checkPartition` — compares every `QueryField.Access.Hops` against every `PathVariable.Access.Hops` and `BodyAccess.Hops`; a prefix relation in either direction is a violation.
 
@@ -53,13 +53,13 @@ If a new spelling bug appears, do not weaken `checkPartition` or drop the cases 
 
 ## Coverage record
 
-- Covered code: `internal/httprule/template.go` (`ParseTemplate`, `splitSegments`, `splitVerb`, `parseVariable`, `Template.validate`, `Variables`, `BoundPaths` in `paths.go`); `internal/httprule/binding.go` (`Rules`, `parseRule`, `patternOf`, `buildRule`); `internal/httprule/query.go` (`QueryLeaves`, `collect`, `excluded`, WKT query-leaf check via `internal/wkt`); `internal/model/build.go` (`Build`, `resolveServices`, `buildMethod`, `resolveFields`, `canonicalFieldPath`, `canonicalTemplate`, `buildQueryField`); `internal/model/access.go` (`ResolveAccess`); `internal/plugin/run.go` (`Handle`); `internal/plugin/request.go` (`prepareRequest`); `internal/config/options.go` (`Default`, `Set`, `Validate`).
+- Covered code: `internal/httprule/template.go` (`ParseTemplate`, `splitSegments`, `splitVerb`, `parseVariable`, `Template.validate`, `Variables`, `BoundPaths` in `paths.go`); `internal/httprule/binding.go` (`Rules`, `parseRule`, `patternOf`, `buildRule`); `internal/httprule/query.go` (`QueryLeaves`, `collect`, `excluded`, WKT query-leaf check via `internal/wkt`); `internal/model/build.go` (`Build`, `resolveServices`, `buildMethod`, `resolveFields`, `canonicalFieldPath`, `canonicalTemplate`, `buildQueryField`); `internal/model/access.go` (`ResolveAccess`); `internal/plugin/run.go` (`Handle`); `internal/config/options.go` (`Default`, `Set`, `Validate`).
 - Harness: `internal/verify/partition_fuzz_test.go` (`runPartitionCheck`, `checkPartition`, `overlap`, `FuzzQueryExcludesPathAndBody`, `TestJSONNameSpellingFindings`).
 - Sync commit: `9ada3ad` (refactor: simplify generator naming, packages and example layout). Re-confirm the check still describes these functions after a change; move the sync commit forward only after confirming the property and descriptor model still match the code.
 
 ## Out of scope and assumptions
 
-- One fixed request/response message shape and one GET method per request; `additional_bindings`, `response_body`, `streaming` and `strict_http` are not fuzzed.
+- One fixed request/response message shape and one GET method per request; `response_body` and `streaming` are not fuzzed.
 - The synthetic descriptor has no recursive message cycles; `collect`'s cycle protection is not exercised.
 - Only query-vs-path/body partition is verified. Path-vs-body overlap is legitimate (`UpdateBook`: path `{book.name=...}`, body `book`) and is not a violation. Query key uniqueness and TypeScript rendering correctness are separate properties.
 - Fuzzing is time-bounded and input-driven; it does not prove the property for all descriptor graphs.

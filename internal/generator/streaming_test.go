@@ -151,20 +151,39 @@ func TestClientOnlyStreamingIsSkippedAndPruned(t *testing.T) {
 	}
 }
 
-// TestStreamingSkipSkipsServerStream covers streaming=skip on a server stream.
-func TestStreamingSkipSkipsServerStream(t *testing.T) {
-	method := methodWithRule("WatchThings", "api.v1.Req", "api.v1.Res", getRule("/v1/things/{id}"))
-	method.ServerStreaming = proto.Bool(true)
-
-	out := generateFromRequest(t, serviceRequest(method), "streaming=skip")
-	client := out["api/v1/thing.pb.gw.ts"]
-
-	if !strings.Contains(client, "// WatchThings not generated: streaming RPC skipped (streaming=skip)") {
-		t.Errorf("client is missing the skip comment\n%s", client)
+// TestUnaryAndStreamingMethodsCoexist checks that streaming is handled per
+// method: a service with both kinds emits normal unary methods and streaming
+// methods side by side.
+func TestUnaryAndStreamingMethodsCoexist(t *testing.T) {
+	file := proto3File("api/v1/thing.proto", "api.v1")
+	file.MessageType = []*descriptorpb.DescriptorProto{
+		message("Req", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+		message("Res", scalarField("name", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
 	}
-	for _, unwanted := range []string{"ServerStream", "DuplexStream", "serverStream", "duplexStream"} {
-		if strings.Contains(client, unwanted) {
-			t.Errorf("skipped streaming must not emit %q\n%s", unwanted, client)
+	watch := methodWithRule("WatchThings", "api.v1.Req", "api.v1.Res", getRule("/v1/things/{id}/watch"))
+	watch.ServerStreaming = proto.Bool(true)
+	file.Service = []*descriptorpb.ServiceDescriptorProto{{
+		Name: proto.String("ThingService"),
+		Method: []*descriptorpb.MethodDescriptorProto{
+			methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule("/v1/things/{id}")),
+			watch,
+		},
+	}}
+	req := &pluginpb.CodeGeneratorRequest{
+		FileToGenerate: []string{"api/v1/thing.proto"},
+		ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
+	}
+
+	out := generateFromRequest(t, req, "")
+	client := out["api/v1/thing.pb.gw.ts"]
+	for _, want := range []string{
+		"async GetThing(request: Req, options?: HttpCallOptions): Promise<Res> {",
+		"url: `/v1/things/${encodeURIComponent(String(request.id))}`",
+		"WatchThings(request: Req, options?: HttpCallOptions): ServerStream<Res> {",
+		"return this.send.serverStream<Res>({",
+	} {
+		if !strings.Contains(client, want) {
+			t.Errorf("client is missing %q\n%s", want, client)
 		}
 	}
 }

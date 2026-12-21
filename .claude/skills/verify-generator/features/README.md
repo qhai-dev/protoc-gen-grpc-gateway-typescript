@@ -39,7 +39,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 ## Features
 
 - [HTTP paths and query parameters](./http-paths-and-query.md) covers path variable interpolation, encoding, multi-segment and fixed segments, custom verbs, required-path errors, and every query binding shape.
-- [Request bodies and additional bindings](./http-bodies-and-bindings.md) covers `body: "*"`, field bodies, `response_body`, `additional_bindings`, fixed-segment methods and `google.protobuf.Empty` responses.
+- [Request bodies and bindings](./http-bodies-and-bindings.md) covers `body: "*"`, field bodies, `response_body`, fixed-segment methods and `google.protobuf.Empty` responses.
 - [TypeScript types](./typescript-types.md) covers messages, enums, oneofs, `optional`, maps, well-known types, cross-file imports, JSDoc and skipped RPC comments.
 - [Generator options and errors](./generator-options.md) covers the protoc parameters that change output and user-error reporting.
 - [Bookstore example](./bookstore-example.md) covers regenerating the full example in isolation, typechecking it with `usage.ts`, and proving checked-in output matches the generator.

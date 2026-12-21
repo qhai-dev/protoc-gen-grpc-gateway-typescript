@@ -39,7 +39,7 @@ service UserService {
   }
 }
 
-// UserRole is emitted as a string literal union by default.
+// UserRole is emitted as a TypeScript enum with string values.
 enum UserRole {
   USER_ROLE_UNSPECIFIED = 0;
   USER_ROLE_ADMIN = 1;

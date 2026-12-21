@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/protobuf/compiler/protogen"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/pluginpb"
@@ -29,16 +28,18 @@ func minimalRequest(parameter string) *pluginpb.CodeGeneratorRequest {
 	}
 }
 
-func noopGenerate(*protogen.Plugin) error { return nil }
+func noopGenerate(*pluginpb.CodeGeneratorRequest, *config.Options) ([]*pluginpb.CodeGeneratorResponse_File, error) {
+	return nil, nil
+}
 
 // TestHandleUserErrorsGoIntoTheResponse is the §3.4 regression guard: a bad
 // parameter value must be reported through CodeGeneratorResponse.error, not by
 // exiting non-zero. Handle returning normally is the assertion.
 func TestHandleUserErrorsGoIntoTheResponse(t *testing.T) {
-	resp := plugin.Handle(minimalRequest("enum_style=bad"), config.Default(), noopGenerate)
+	resp := plugin.Handle(minimalRequest("use_proto_names=maybe"), config.Default(), noopGenerate)
 
-	if !strings.Contains(resp.GetError(), "enum_style") {
-		t.Fatalf("expected an enum_style error in the response, got %q", resp.GetError())
+	if !strings.Contains(resp.GetError(), "use_proto_names") {
+		t.Fatalf("expected a use_proto_names error in the response, got %q", resp.GetError())
 	}
 	if resp.GetSupportedFeatures() == 0 {
 		t.Error("error responses must still declare supported features")
@@ -53,18 +54,14 @@ func TestHandleUnknownParameterIsAUserError(t *testing.T) {
 	}
 }
 
-// TestHandleRecordsModuleMappings checks the fix for protogen swallowing M
-// parameters: the mapping must reach the contract, and the synthetic M entries
-// added by prepareRequest must not.
-func TestHandleRecordsModuleMappings(t *testing.T) {
-	c := config.Default()
-	plugin.Handle(minimalRequest("Ma.proto=@acme/a;apkg"), c, noopGenerate)
+// TestHandleRejectsModuleMappingParameter checks that protoc-gen-go's M
+// parameter is no longer accepted: the plugin reads descriptors directly and
+// has no module mapping concept.
+func TestHandleRejectsModuleMappingParameter(t *testing.T) {
+	resp := plugin.Handle(minimalRequest("Ma.proto=@acme/a;apkg"), config.Default(), noopGenerate)
 
-	if got := c.ModuleMap["a.proto"]; got != "@acme/a" {
-		t.Errorf("ModuleMap[a.proto] = %q, want @acme/a (package suffix dropped)", got)
-	}
-	if len(c.ModuleMap) != 1 {
-		t.Errorf("ModuleMap has %d entries, want only the user mapping: %v", len(c.ModuleMap), c.ModuleMap)
+	if !strings.Contains(resp.GetError(), "unknown parameter") {
+		t.Fatalf("expected an unknown-parameter error in the response, got %q", resp.GetError())
 	}
 }
 
@@ -82,15 +79,10 @@ func TestHandleDeclaresEditionsOnSuccess(t *testing.T) {
 	if resp.GetMaximumEdition() != int32(descriptorpb.Edition_EDITION_2024) {
 		t.Errorf("maximum edition = %d, want EDITION_2024", resp.GetMaximumEdition())
 	}
-	// prepareRequest adds synthetic M entries for protos without go_package;
-	// they must never be mistaken for user-supplied module mappings.
-	if len(c.ModuleMap) != 0 {
-		t.Errorf("synthetic M entries leaked into ModuleMap: %v", c.ModuleMap)
-	}
 }
 
 func TestHandleDoesNotMutateRequest(t *testing.T) {
-	req := minimalRequest("enum_style=const")
+	req := minimalRequest("use_proto_names=true")
 	original := req.GetParameter()
 
 	first := config.Default()
@@ -101,29 +93,25 @@ func TestHandleDoesNotMutateRequest(t *testing.T) {
 		t.Errorf("Handle mutated request parameter to %q", req.GetParameter())
 	}
 
-	// Reusing the same request must parse only the user's parameter, never the
-	// synthetic M entries added for protogen.
+	// Reusing the same request must parse the same parameter again.
 	second := config.Default()
 	if resp := plugin.Handle(req, second, noopGenerate); resp.GetError() != "" {
 		t.Fatalf("second Handle: %s", resp.GetError())
 	}
-	if second.EnumStyle != config.EnumStyleConst {
-		t.Errorf("EnumStyle = %q, want const", second.EnumStyle)
-	}
-	if len(second.ModuleMap) != 0 {
-		t.Errorf("synthetic M entries leaked into ModuleMap: %v", second.ModuleMap)
+	if !second.UseProtoNames {
+		t.Error("UseProtoNames = false, want true")
 	}
 }
 
 func TestHandleReusedOptionsResetsDefaults(t *testing.T) {
 	c := config.Default()
-	if resp := plugin.Handle(minimalRequest("enum_style=const"), c, noopGenerate); resp.GetError() != "" {
+	if resp := plugin.Handle(minimalRequest("use_proto_names=true"), c, noopGenerate); resp.GetError() != "" {
 		t.Fatalf("first Handle: %s", resp.GetError())
 	}
 	if resp := plugin.Handle(minimalRequest(""), c, noopGenerate); resp.GetError() != "" {
 		t.Fatalf("second Handle: %s", resp.GetError())
 	}
-	if c.EnumStyle != config.EnumStyleUnion {
-		t.Errorf("EnumStyle = %q, want default union after reuse", c.EnumStyle)
+	if c.UseProtoNames {
+		t.Error("UseProtoNames = true, want default false after reuse")
 	}
 }

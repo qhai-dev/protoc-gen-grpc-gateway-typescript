@@ -1,13 +1,13 @@
 package generator
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/codegen"
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/model"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/naming"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/plan"
@@ -15,13 +15,11 @@ import (
 
 // TypesGenerator renders the message and enum declarations of one proto file
 // into the file that will also carry its HTTP client.
-type TypesGenerator struct {
-	cfg *config.Options
-}
+type TypesGenerator struct{}
 
 // NewTypesGenerator starts a types generator.
-func NewTypesGenerator(cfg *config.Options) *TypesGenerator {
-	return &TypesGenerator{cfg: cfg}
+func NewTypesGenerator() *TypesGenerator {
+	return &TypesGenerator{}
 }
 
 // Generate writes the type declarations for one proto file and returns the file
@@ -30,29 +28,34 @@ func NewTypesGenerator(cfg *config.Options) *TypesGenerator {
 // signature references a sibling type by its local name and imports stay in
 // one place.
 func (g *TypesGenerator) Generate(fp *plan.FilePlan) (*codegen.File, *Renderer, error) {
-	w := &typesWriter{
-		cfg:   g.cfg,
-		file:  codegen.NewFile(naming.Header(pluginName, fp.ProtoPath)),
-		local: map[protoreflect.FullName]string{},
-	}
+	file := codegen.NewFile(naming.Header(pluginName, fp.ProtoPath))
+	local := map[protoreflect.FullName]string{}
 	for _, imp := range fp.Imports {
-		w.file.AddImport(imp.Module, imp.Alias)
+		file.AddImport(imp.Module, imp.Alias)
 	}
 	for _, d := range fp.Declarations {
 		switch d.Kind {
 		case plan.DeclarationMessage:
-			w.local[d.Message.FullName] = d.Message.TSQualifiedName()
+			local[d.Message.FullName] = d.Message.TSQualifiedName()
 		case plan.DeclarationEnum:
-			w.local[d.Enum.FullName] = d.Enum.TSQualifiedName()
+			local[d.Enum.FullName] = d.Enum.TSQualifiedName()
 		}
 	}
-	w.render = NewRenderer(fp, w.local)
+	render := NewRenderer(fp, local)
 
-	w.writeDeclTree(buildDeclTree(fp.Declarations))
-	if w.err != nil {
-		return nil, nil, w.err
+	b := &typesBuilder{render: render}
+	view := typesView{Nodes: b.nodes(buildDeclTree(fp.Declarations), 0)}
+	if b.err != nil {
+		return nil, nil, b.err
 	}
-	return w.file, w.render, nil
+	if len(view.Nodes) > 0 {
+		var buf bytes.Buffer
+		if err := typesTemplate.Execute(&buf, view); err != nil {
+			return nil, nil, err
+		}
+		file.PVerbatim(buf.String())
+	}
+	return file, render, nil
 }
 
 // declNode is one declaration or namespace in the type declaration tree.
@@ -110,241 +113,195 @@ func declarationTSPath(d *plan.Declaration) []string {
 	return nil
 }
 
-// writeDeclTree emits declarations and namespace blocks in tree order.
-func (w *typesWriter) writeDeclTree(nodes []*declNode) {
-	for i, n := range nodes {
-		if i > 0 {
-			w.file.P("")
-		}
+// typesView is the data the types template renders.
+type typesView struct {
+	Nodes []declView
+}
+
+// declView is one enum, message, or namespace node in the declaration tree.
+type declView struct {
+	Kind     string
+	Name     string
+	Comment  string
+	Depth    int
+	Values   []enumValueView
+	Empty    bool
+	Oneof    string
+	Fields   []fieldView
+	Plain    []fieldView
+	Groups   []oneofGroupView
+	Children []declView
+}
+
+type enumValueView struct {
+	Comment string
+	Name    string
+	Depth   int
+}
+
+type fieldView struct {
+	Comment string
+	Name    string
+	Type    string
+	Depth   int
+}
+
+type oneofGroupView struct {
+	Arms []armView
+}
+
+type armView struct {
+	Depth      int
+	Terminator string
+	Fields     []armFieldView
+}
+
+type armFieldView struct {
+	Name     string
+	Type     string
+	Depth    int
+	Optional bool
+	Never    bool
+}
+
+// typesBuilder converts a declaration tree into template data.
+type typesBuilder struct {
+	render *Renderer
+	err    error
+}
+
+func (b *typesBuilder) nodes(nodes []*declNode, depth int) []declView {
+	out := make([]declView, 0, len(nodes))
+	for _, n := range nodes {
+		v := declView{Name: n.name, Depth: depth}
 		if n.decl != nil {
 			switch n.decl.Kind {
 			case plan.DeclarationMessage:
-				w.writeMessage(n.decl.Message)
+				v.Kind = "message"
+				v.Comment = n.decl.Message.Comment
+				b.message(&v, n.decl.Message)
 			case plan.DeclarationEnum:
-				w.writeEnum(n.decl.Enum)
+				v.Kind = "enum"
+				v.Comment = n.decl.Enum.Comment
+				for _, value := range n.decl.Enum.Values {
+					v.Values = append(v.Values, enumValueView{
+						Comment: value.Comment,
+						Name:    value.Name,
+						Depth:   depth + 1,
+					})
+				}
 			}
+		} else {
+			v.Kind = "namespace"
 		}
 		if len(n.children) > 0 {
-			if n.decl != nil {
-				w.file.P("")
-			}
-			w.file.P("export namespace %s {", n.name)
-			w.file.Indent(func() {
-				w.writeDeclTree(n.children)
-			})
-			w.file.P("}")
+			v.Children = b.nodes(n.children, depth+1)
 		}
+		out = append(out, v)
 	}
+	return out
 }
 
-// typesWriter holds the state of one file's type rendering pass.
-type typesWriter struct {
-	cfg    *config.Options
-	file   *codegen.File
-	render *Renderer
-	// local maps every type declared in this file to its TypeScript name, so a
-	// field can reference a type declared later without an import.
-	local map[protoreflect.FullName]string
-	// err holds the first rendering error; the output is discarded when set.
-	err error
-}
-
-// writeEnum emits one enum declaration.
-func (w *typesWriter) writeEnum(e *model.Enum) {
-	w.comment(e.Comment, w.file.Depth())
-
-	switch w.cfg.EnumStyle {
-	case config.EnumStyleConst:
-		w.file.P("export const %s = {", e.TSName)
-		w.file.Indent(func() {
-			for _, v := range e.Values {
-				w.comment(v.Comment, w.file.Depth())
-				w.file.P("%s: %q,", v.Name, v.Name)
+func (b *typesBuilder) message(v *declView, m *model.Message) {
+	if len(m.Oneofs) > 0 {
+		plain, groups := plan.SplitOneofs(m)
+		if len(groups) > 0 {
+			if len(groups) == 1 {
+				v.Oneof = "single"
+				v.Groups = []oneofGroupView{b.singleGroup(plain, groups[0].Fields, v.Depth)}
+				return
 			}
-		})
-		w.file.P("} as const;")
-		w.file.P("")
-		w.file.P("export type %s = (typeof %s)[keyof typeof %s];", e.TSName, e.TSName, e.TSName)
-
-	case config.EnumStyleEnum:
-		w.file.P("export enum %s {", e.TSName)
-		w.file.Indent(func() {
-			for _, v := range e.Values {
-				w.comment(v.Comment, w.file.Depth())
-				w.file.P("%s = %q,", v.Name, v.Name)
-			}
-		})
-		w.file.P("}")
-
-	default: // union
-		w.file.P("export type %s =", e.TSName)
-		w.file.Indent(func() {
-			for i, v := range e.Values {
-				if i == len(e.Values)-1 {
-					w.file.P("| %q;", v.Name)
-					continue
-				}
-				w.file.P("| %q", v.Name)
-			}
-		})
-	}
-}
-
-// writeMessage emits one message declaration.
-func (w *typesWriter) writeMessage(m *model.Message) {
-	w.comment(m.Comment, w.file.Depth())
-
-	if w.cfg.OneofStyle == config.OneofStyleUnion && len(m.Oneofs) > 0 {
-		w.writeOneofUnion(m)
-	} else {
-		w.writeFlatObject(m)
-	}
-}
-
-// writeFlatObject emits the plain object form: every field optional.
-func (w *typesWriter) writeFlatObject(m *model.Message) {
-	if len(m.Fields) == 0 {
-		// An empty message is `{}` on the wire, which leaves no members to name.
-		w.file.P("export type %s = Record<string, never>;", m.TSName)
-		return
-	}
-	w.file.P("export type %s = {", m.TSName)
-	w.file.Indent(func() {
-		for _, f := range plan.RenderedFields(m, w.cfg) {
-			w.comment(f.Comment, w.file.Depth())
-			w.file.P("%s?: %s;", codegen.Property(f.Name), w.fieldType(f))
-		}
-	})
-	w.file.P("};")
-}
-
-// writeOneofUnion emits the mutually exclusive union form: a member of a oneof
-// becomes an alternative that sets it and forbids its siblings with `?: never`.
-//
-// proto3 has an important case the union must represent: a oneof may be *unset*, and
-// the wire form is then simply the message with none of those fields present. So every
-// group's union includes a "no member chosen" arm. Without it, a response that leaves
-// the oneof unset would not type-check against its own generated type, which is the
-// situation a server returning an unstamped Book would create.
-//
-// Several oneofs in one message must not be combined as a cartesian product: proto3
-// allows a member of one group to be set while another group stays unset, and the
-// product can express neither that combination nor a single group's all-unset arm.
-// Each group therefore contributes its own union, and the groups are intersected.
-func (w *typesWriter) writeOneofUnion(m *model.Message) {
-	plain, groups := plan.SplitOneofs(m)
-	if len(groups) == 0 {
-		// Every oneof has at most one member, where "set" and "unset" are already
-		// an optional property.
-		w.writeFlatObject(m)
-		return
-	}
-	if len(groups) == 1 {
-		w.writeSingleOneofUnion(m.TSName, plain, groups[0].Fields)
-		return
-	}
-	w.writeIntersectionUnion(m.TSName, plain, groups)
-}
-
-// writeSingleOneofUnion emits the one-group form, which is linear in the number of
-// members and leaves the documented output for the common case unchanged.
-func (w *typesWriter) writeSingleOneofUnion(name string, plain, members []*model.Field) {
-	w.file.P("export type %s =", name)
-	w.file.Indent(func() {
-		for _, f := range members {
-			w.writeArm(plain, members, []*model.Field{f}, "")
-		}
-		// The all-unset arm: every oneof member is absent. This is the shape of a
-		// message whose oneof was never set, which proto3 permits.
-		w.writeArm(plain, members, nil, ";")
-	})
-}
-
-// writeIntersectionUnion emits one union per oneof and intersects them with the
-// plain fields. Each group stays independent, so `{ a1 }`, `{ b2 }` and `{}` are
-// all valid while two members of the same group remain mutually exclusive. The
-// output grows with the number of members, not their product.
-func (w *typesWriter) writeIntersectionUnion(name string, plain []*model.Field, groups []*model.Oneof) {
-	prefix := "export type " + name + " = "
-	if len(plain) > 0 {
-		w.file.P("%s{", prefix)
-		w.file.Indent(func() {
+			v.Oneof = "intersection"
 			for _, f := range plain {
-				w.file.P("%s?: %s;", codegen.Property(f.Name), w.fieldType(f))
+				v.Plain = append(v.Plain, fieldView{
+					Name:  f.Name,
+					Type:  b.fieldType(f),
+					Depth: v.Depth + 1,
+				})
 			}
-		})
-	}
-	for i, o := range groups {
-		switch {
-		case i > 0:
-			w.file.P(") & (")
-		case len(plain) > 0:
-			w.file.P("} & (")
-		default:
-			w.file.P("%s(", prefix)
+			for _, o := range groups {
+				v.Groups = append(v.Groups, b.intersectionGroup(o.Fields, v.Depth))
+			}
+			return
 		}
-		w.file.Indent(func() {
-			for _, f := range o.Fields {
-				w.writeArm(nil, o.Fields, []*model.Field{f}, "")
-			}
-			w.writeArm(nil, o.Fields, nil, "")
+	}
+
+	v.Oneof = "plain"
+	if len(m.Fields) == 0 {
+		v.Empty = true
+		return
+	}
+	for _, f := range plan.RenderedFields(m) {
+		v.Fields = append(v.Fields, fieldView{
+			Comment: f.Comment,
+			Name:    f.Name,
+			Type:    b.fieldType(f),
+			Depth:   v.Depth + 1,
 		})
 	}
-	w.file.P(");")
 }
 
-// writeArm emits one alternative of a oneof union. Passing an empty set produces the
-// arm in which no oneof member is set, which proto3 permits.
-func (w *typesWriter) writeArm(plain, members, set []*model.Field, terminator string) {
+func (b *typesBuilder) singleGroup(plain, members []*model.Field, depth int) oneofGroupView {
+	var g oneofGroupView
+	for _, f := range members {
+		g.Arms = append(g.Arms, b.arm(plain, members, []*model.Field{f}, depth+1, ""))
+	}
+	g.Arms = append(g.Arms, b.arm(plain, members, nil, depth+1, ";"))
+	return g
+}
+
+func (b *typesBuilder) intersectionGroup(members []*model.Field, depth int) oneofGroupView {
+	var g oneofGroupView
+	for _, f := range members {
+		g.Arms = append(g.Arms, b.arm(nil, members, []*model.Field{f}, depth+1, ""))
+	}
+	g.Arms = append(g.Arms, b.arm(nil, members, nil, depth+1, ""))
+	return g
+}
+
+func (b *typesBuilder) arm(plain, members, set []*model.Field, depth int, terminator string) armView {
 	chosen := make(map[string]bool, len(set))
 	for _, f := range set {
 		chosen[f.Name] = true
 	}
-
-	w.file.P("| {")
-	w.file.Indent(func() {
-		for _, f := range plain {
-			w.file.P("%s?: %s;", codegen.Property(f.Name), w.fieldType(f))
-		}
-		for _, f := range set {
-			w.file.P("%s: %s;", codegen.Property(f.Name), w.fieldType(f))
-		}
-		for _, f := range members {
-			if chosen[f.Name] {
-				continue
-			}
-			w.file.P("%s?: never;", codegen.Property(f.Name))
-		}
-	})
-	if terminator == "" {
-		w.file.P("}")
-		return
+	a := armView{Depth: depth, Terminator: terminator}
+	for _, f := range plain {
+		a.Fields = append(a.Fields, armFieldView{
+			Name:     f.Name,
+			Type:     b.fieldType(f),
+			Depth:    depth + 1,
+			Optional: true,
+		})
 	}
-	w.file.P("}%s", terminator)
+	for _, f := range set {
+		a.Fields = append(a.Fields, armFieldView{
+			Name:  f.Name,
+			Type:  b.fieldType(f),
+			Depth: depth + 1,
+		})
+	}
+	for _, f := range members {
+		if chosen[f.Name] {
+			continue
+		}
+		a.Fields = append(a.Fields, armFieldView{
+			Name:  f.Name,
+			Depth: depth + 1,
+			Never: true,
+		})
+	}
+	return a
 }
 
 // fieldType renders a field's TypeScript type.
-func (w *typesWriter) fieldType(f *model.Field) string {
-	if w.err != nil {
+func (b *typesBuilder) fieldType(f *model.Field) string {
+	if b.err != nil {
 		return ""
 	}
-	typ, err := w.render.Type(f.Type, f.Cardinality == model.Repeated)
+	typ, err := b.render.Type(f.Type, f.Cardinality == model.Repeated)
 	if err != nil {
-		w.err = fmt.Errorf("field %s: %w", f.ProtoName, err)
+		b.err = fmt.Errorf("field %s: %w", f.ProtoName, err)
 		return ""
 	}
 	return typ
-}
-
-// comment writes a JSDoc block at the current indent level.
-func (w *typesWriter) comment(text string, depth int) {
-	if !w.cfg.EmitComment {
-		return
-	}
-	doc := codegen.JSDoc(text, strings.Repeat("  ", depth))
-	if doc == "" {
-		return
-	}
-	// JSDoc is rendered with its own indent, so it must not be re-indented.
-	w.file.PVerbatim(doc)
 }

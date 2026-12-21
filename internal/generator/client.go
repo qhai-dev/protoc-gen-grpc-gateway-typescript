@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 
@@ -31,57 +32,98 @@ func NewClient(cfg *config.Options) *ClientGenerator {
 // cross-file import lands in the same file. It returns "" when the file declares
 // no service.
 func (g *ClientGenerator) Generate(fp *plan.FilePlan, render *Renderer) (string, error) {
-	w := &clientWriter{
-		cfg:    g.cfg,
-		body:   codegen.NewFile(""),
-		render: render,
+	b := &clientBuilder{cfg: g.cfg, render: render}
+	view := clientView{Services: b.services(fp)}
+	if b.err != nil {
+		return "", b.err
 	}
-	w.writeBody(fp)
-	if w.err != nil {
-		return "", w.err
-	}
-
-	if strings.TrimSpace(w.body.Body()) == "" {
+	if len(view.Services) == 0 {
 		return "", nil
 	}
-	return w.body.Body(), nil
+	var buf bytes.Buffer
+	if err := clientTemplate.Execute(&buf, view); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
 }
 
-// clientWriter holds the state of one file's client rendering pass.
-type clientWriter struct {
+type clientView struct {
+	Services []serviceView
+}
+
+type serviceView struct {
+	Comment      string
+	Name         string
+	HasGenerated bool
+	SkipComments []string
+	Transport    string
+	Methods      []methodView
+}
+
+type methodView struct {
+	QuerySkipComments []string
+	Comment           string
+	Async             bool
+	Name              string
+	Params            string
+	ReturnType        string
+	Checks            []checkView
+	HasQuery          bool
+	QueryFields       []queryFieldView
+	VoidRequest       bool
+	SendKind          string
+	TypeArgs          string
+	URLExpr           string
+	HTTPMethod        string
+	BodyKind          string
+	BodyAccess        string
+}
+
+type checkView struct {
+	Access  string
+	Message string
+}
+
+type queryFieldView struct {
+	Kind   string
+	Key    string
+	Access string
+	Encode string
+}
+
+// clientBuilder converts a file plan into template data.
+type clientBuilder struct {
 	cfg    *config.Options
-	body   *codegen.File
 	render *Renderer
-	// err holds the first rendering error; the output is discarded when set.
-	err error
+	err    error
 }
 
-// writeBody renders every service of the file.
-func (w *clientWriter) writeBody(fp *plan.FilePlan) {
-	wrote := false
+func (b *clientBuilder) services(fp *plan.FilePlan) []serviceView {
+	var out []serviceView
 	for _, svc := range fp.Services {
-		if wrote {
-			w.body.P("")
+		generated := generatedBindings(svc)
+		v := serviceView{
+			Comment:      svc.Comment,
+			Name:         svc.Name,
+			HasGenerated: len(generated) > 0,
 		}
-		w.writeService(svc)
-		wrote = true
-	}
-}
-
-// writeService renders one service.
-func (w *clientWriter) writeService(svc *plan.ServicePlan) {
-	generated := generatedBindings(svc)
-	if len(generated) == 0 {
-		if doc := w.doc(svc.Comment, 0); doc != "" {
-			w.body.PVerbatim(doc)
+		for _, m := range svc.Methods {
+			if m.SkipReason == "" {
+				continue
+			}
+			v.SkipComments = append(v.SkipComments, fmt.Sprintf("// %s not generated: %s", m.Name, m.SkipReason))
 		}
-		w.body.P("// %s has no generated methods.", svc.Name)
-		w.writeSkipComments(svc)
-		return
+		if len(generated) == 0 {
+			out = append(out, v)
+			continue
+		}
+		v.Transport = serviceTransportType(generated)
+		for _, mb := range generated {
+			v.Methods = append(v.Methods, b.method(mb))
+		}
+		out = append(out, v)
 	}
-
-	w.writeSkipComments(svc)
-	w.writeClassService(svc, generated)
+	return out
 }
 
 type methodBinding struct {
@@ -99,62 +141,82 @@ func generatedBindings(svc *plan.ServicePlan) []methodBinding {
 	return out
 }
 
-func (w *clientWriter) writeSkipComments(svc *plan.ServicePlan) {
-	for _, m := range svc.Methods {
-		if m.SkipReason == "" {
-			continue
-		}
-		w.body.P("// %s not generated: %s", m.Name, m.SkipReason)
+func (b *clientBuilder) method(mb methodBinding) methodView {
+	kind := streamKindFor(mb.method)
+	v := methodView{
+		Comment:    mb.method.Comment,
+		Async:      kind == streamNone,
+		Name:       mb.binding.ClientName,
+		Params:     b.methodParams(mb.method, mb.binding),
+		ReturnType: b.returnType(mb.method, mb.binding),
+		URLExpr:    b.urlExpression(mb.binding),
+		HTTPMethod: mb.binding.HTTPMethod,
 	}
-}
 
-// writeQuerySkipComments surfaces request fields the gateway cannot read from
-// the query string, so a dropped field is visible in the generated contract.
-func (w *clientWriter) writeQuerySkipComments(mb methodBinding) {
 	for _, skipped := range mb.binding.SkippedQueryFields {
-		w.body.P("// %s: query field %q is not encoded: %s",
-			mb.binding.ClientName, skipped.Path, skipped.Reason)
+		v.QuerySkipComments = append(v.QuerySkipComments, fmt.Sprintf(
+			"// %s: query field %q is not encoded: %s",
+			mb.binding.ClientName, skipped.Path, skipped.Reason))
 	}
-}
 
-// writeClassService renders one exported service class. The constructor stores
-// the injected transport; each method calls it through this.send.
-func (w *clientWriter) writeClassService(svc *plan.ServicePlan, methods []methodBinding) {
-	transport := serviceTransportType(methods)
-	if doc := w.doc(svc.Comment, 0); doc != "" {
-		w.body.PVerbatim(doc)
-	}
-	w.body.P("export class %s {", svc.Name)
-	w.body.Indent(func() {
-		w.body.P("private readonly send: %s;", transport)
-		w.body.P("")
-		w.body.P("constructor(send: %s) {", transport)
-		w.body.Indent(func() {
-			w.body.P("this.send = send;")
-		})
-		w.body.P("}")
-		for _, mb := range methods {
-			w.body.P("")
-			w.writeQuerySkipComments(mb)
-			if doc := w.doc(mb.method.Comment, w.body.Depth()); doc != "" {
-				w.body.PVerbatim(doc)
-			}
-			prefix := ""
-			if streamKindFor(mb.method) == streamNone {
-				prefix = "async "
-			}
-			w.body.P("%s%s(%s): %s {",
-				prefix,
-				mb.binding.ClientName,
-				w.methodParams(mb.method, mb.binding),
-				w.returnType(mb.method, mb.binding))
-			w.body.Indent(func() {
-				w.writeMethodBody(mb)
-			})
-			w.body.P("}")
+	var required []*model.PathVariable
+	for _, pv := range mb.binding.PathVariables {
+		if pv.Literal == "" {
+			required = append(required, pv)
 		}
-	})
-	w.body.P("}")
+	}
+	for _, pv := range required {
+		v.Checks = append(v.Checks, checkView{
+			Access:  codegen.AccessChain("request", pv.Access.Hops),
+			Message: "missing required path parameter: " + pv.FieldPath.String(),
+		})
+	}
+
+	for _, qf := range mb.binding.QueryFields {
+		q := queryFieldView{
+			Access: codegen.AccessChain("request", qf.Access.Hops),
+			Encode: codegen.QueryEncoder(qf.Encode),
+		}
+		switch {
+		case qf.IsMap:
+			q.Kind = "map"
+			q.Key = escapeTemplate(qf.Key)
+		case qf.IsRepeated:
+			q.Kind = "repeated"
+			q.Key = qf.Key
+		default:
+			q.Kind = "scalar"
+			q.Key = qf.Key
+		}
+		v.QueryFields = append(v.QueryFields, q)
+	}
+	v.HasQuery = len(v.QueryFields) > 0
+
+	hasRequest := b.needsRequest(mb.method, mb.binding)
+	if kind == streamNone || hasRequest {
+		v.VoidRequest = len(required) == 0 && len(v.QueryFields) == 0 &&
+			!mb.binding.BodyAll && mb.binding.BodyAccess == nil
+	}
+
+	switch kind {
+	case streamServer:
+		v.SendKind = "serverStream"
+		v.TypeArgs = b.outputType(mb.method, mb.binding)
+	case streamDuplex:
+		v.SendKind = "duplexStream"
+		v.TypeArgs = b.inputType(mb.method) + ", " + b.outputType(mb.method, mb.binding)
+	default:
+		v.TypeArgs = b.outputType(mb.method, mb.binding)
+	}
+
+	switch {
+	case mb.binding.BodyAll:
+		v.BodyKind = "all"
+	case mb.binding.BodyAccess != nil:
+		v.BodyKind = "access"
+		v.BodyAccess = codegen.AccessChain("request", mb.binding.BodyAccess.Hops)
+	}
+	return v
 }
 
 type streamKind int
@@ -178,45 +240,37 @@ func streamKindFor(m *plan.MethodPlan) streamKind {
 // methodParams renders the parameter list. Streaming methods return a stream
 // handle synchronously; a bidi method without path variables, query fields or a
 // body needs no request argument because messages are sent on the stream.
-func (w *clientWriter) methodParams(m *plan.MethodPlan, b *plan.BindingPlan) string {
+func (b *clientBuilder) methodParams(m *plan.MethodPlan, binding *plan.BindingPlan) string {
 	var parts []string
-	if w.needsRequest(m, b) {
-		parts = append(parts, "request: "+w.inputType(m))
+	if b.needsRequest(m, binding) {
+		parts = append(parts, "request: "+b.inputType(m))
 	}
 	parts = append(parts, "options?: HttpCallOptions")
 	return strings.Join(parts, ", ")
 }
 
-func (w *clientWriter) needsRequest(m *plan.MethodPlan, b *plan.BindingPlan) bool {
+func (b *clientBuilder) needsRequest(m *plan.MethodPlan, binding *plan.BindingPlan) bool {
 	if streamKindFor(m) != streamDuplex {
 		return true
 	}
-	for _, v := range b.PathVariables {
+	for _, v := range binding.PathVariables {
 		if v.Literal == "" {
 			return true
 		}
 	}
-	return len(b.QueryFields) > 0 || b.BodyAll || b.BodyAccess != nil
+	return len(binding.QueryFields) > 0 || binding.BodyAll || binding.BodyAccess != nil
 }
 
-func (w *clientWriter) returnType(m *plan.MethodPlan, b *plan.BindingPlan) string {
-	output := w.outputType(m, b)
+func (b *clientBuilder) returnType(m *plan.MethodPlan, binding *plan.BindingPlan) string {
+	output := b.outputType(m, binding)
 	switch streamKindFor(m) {
 	case streamServer:
 		return "ServerStream<" + output + ">"
 	case streamDuplex:
-		return "DuplexStream<" + w.inputType(m) + ", " + output + ">"
+		return "DuplexStream<" + b.inputType(m) + ", " + output + ">"
 	default:
 		return "Promise<" + output + ">"
 	}
-}
-
-// doc renders a JSDoc block at depth, unless emit_comments=false.
-func (w *clientWriter) doc(text string, depth int) string {
-	if !w.cfg.EmitComment {
-		return ""
-	}
-	return codegen.JSDoc(text, strings.Repeat("  ", depth))
 }
 
 // serviceTransportType widens the class constructor's transport type when any
@@ -232,190 +286,56 @@ func serviceTransportType(methods []methodBinding) string {
 
 // inputType renders the request message type, inlining a well-known type when the
 // RPC takes one directly.
-func (w *clientWriter) inputType(m *plan.MethodPlan) string {
-	return w.messageType(m.Input)
+func (b *clientBuilder) inputType(m *plan.MethodPlan) string {
+	return b.messageType(m.Input)
 }
 
 // outputType renders the response type. response_body makes the gateway marshal
 // only that field, so the HTTP body is the field value, never the wrapper.
-func (w *clientWriter) outputType(m *plan.MethodPlan, b *plan.BindingPlan) string {
-	if b.ResponseBodyAccess != nil {
-		return w.renderType(b.ResponseBodyAccess.Type, b.ResponseBodyAccess.Repeated)
+func (b *clientBuilder) outputType(m *plan.MethodPlan, binding *plan.BindingPlan) string {
+	if binding.ResponseBodyAccess != nil {
+		return b.renderType(binding.ResponseBodyAccess.Type, binding.ResponseBodyAccess.Repeated)
 	}
-	return w.messageType(m.Output)
+	return b.messageType(m.Output)
 }
 
-func (w *clientWriter) messageType(m *model.Message) string {
-	if w.err != nil {
+func (b *clientBuilder) messageType(m *model.Message) string {
+	if b.err != nil {
 		return ""
 	}
 	if m == nil {
-		w.err = fmt.Errorf("unresolved message")
+		b.err = fmt.Errorf("unresolved message")
 		return ""
 	}
-	typ, err := w.render.Base(&model.Type{Kind: model.KindMessage, WKT: m.WKT, Message: m})
+	typ, err := b.render.Base(&model.Type{Kind: model.KindMessage, WKT: m.WKT, Message: m})
 	if err != nil {
-		w.err = err
+		b.err = err
 		return ""
 	}
 	return typ
 }
 
-func (w *clientWriter) renderType(t *model.Type, repeated bool) string {
-	if w.err != nil {
+func (b *clientBuilder) renderType(t *model.Type, repeated bool) string {
+	if b.err != nil {
 		return ""
 	}
-	typ, err := w.render.Type(t, repeated)
+	typ, err := b.render.Type(t, repeated)
 	if err != nil {
-		w.err = err
+		b.err = err
 		return ""
 	}
 	return typ
-}
-
-// writeMethodBody renders the body of one unary or streaming method.
-func (w *clientWriter) writeMethodBody(mb methodBinding) {
-	kind := streamKindFor(mb.method)
-	hasRequest := w.needsRequest(mb.method, mb.binding)
-	if kind == streamNone || hasRequest {
-		w.writePrelude(mb.binding)
-	}
-	switch kind {
-	case streamServer:
-		w.writeStreamRequest(mb.binding, "serverStream", w.outputType(mb.method, mb.binding))
-	case streamDuplex:
-		w.writeStreamRequest(mb.binding, "duplexStream", w.inputType(mb.method), w.outputType(mb.method, mb.binding))
-	default:
-		w.writeRequest(mb.binding, w.outputType(mb.method, mb.binding))
-	}
-}
-
-// writePrelude validates path variables, collects query parameters, and keeps an
-// unused request parameter referenced.
-func (w *clientWriter) writePrelude(b *plan.BindingPlan) {
-	// Path variables must be present: a missing one produces a URL such as
-	// `/v1/users/undefined`, which the gateway may route to a handler with a
-	// literal "undefined" id. A variable with a fixed sub-template carries no
-	// request value, so it needs no check.
-	var required []*model.PathVariable
-	for _, v := range b.PathVariables {
-		if v.Literal == "" {
-			required = append(required, v)
-		}
-	}
-	for i, v := range required {
-		if i > 0 {
-			w.body.P("")
-		}
-		// Only `== null` is used. A truthiness test would reject 0, false and "",
-		// all of which are legitimate values.
-		w.body.P("if (%s == null) {", codegen.AccessChain("request", v.Access.Hops))
-		w.body.P("  throw new Error(%s);", codegen.Quote("missing required path parameter: "+v.FieldPath.String()))
-		w.body.P("}")
-	}
-
-	if len(b.QueryFields) > 0 {
-		if len(required) > 0 {
-			w.body.P("")
-		}
-		w.writeQuery(b)
-	}
-
-	if len(required) > 0 || len(b.QueryFields) > 0 {
-		w.body.P("")
-	}
-	// A route with no path variable, no query field and no body never reads the
-	// request. Referencing it keeps the generated file compiling under
-	// noUnusedParameters without changing the public signature.
-	if len(required) == 0 && len(b.QueryFields) == 0 && !b.BodyAll && b.BodyAccess == nil {
-		w.body.P("void request;")
-		w.body.P("")
-	}
-}
-
-// writeQuery collects query parameters into a URLSearchParams.
-//
-// URLSearchParams is used rather than a transport's `params` option because it
-// applies the encoding the gateway's url.ParseQuery expects, needs no global
-// paramsSerializer, and keeps the generated code readable.
-func (w *clientWriter) writeQuery(b *plan.BindingPlan) {
-	w.body.P("const query = new URLSearchParams();")
-	for _, qf := range b.QueryFields {
-		w.writeQueryField(qf)
-	}
-	w.body.P("const queryString = query.toString();")
-}
-
-// writeQueryField emits the append statements for one leaf field.
-func (w *clientWriter) writeQueryField(qf *plan.QueryFieldPlan) {
-	key := qf.Key
-	access := codegen.AccessChain("request", qf.Access.Hops)
-	encode := codegen.QueryEncoder(qf.Encode)
-
-	switch {
-	case qf.IsMap:
-		// The bracket form is mandatory: the gateway parses `name[key]=value` and
-		// URL-decodes both halves. `name.key=value` would be read as a field path
-		// and rejected.
-		w.body.P("Object.entries(%s ?? {}).forEach(([key, value]) => {", access)
-		w.body.P("  query.append(`%s[${key}]`, %s(value));", escapeTemplate(key), encode)
-		w.body.P("});")
-
-	case qf.IsRepeated:
-		// Repeated values become same-name repeated parameters: ids=1&ids=2.
-		w.body.P("(%s ?? []).forEach((value) => {", access)
-		w.body.P("  query.append(%s, %s(value));", codegen.Quote(key), encode)
-		w.body.P("});")
-
-	default:
-		// Only null and undefined are omitted, so 0, false and "" still reach the
-		// gateway.
-		w.body.P("if (%s != null) {", access)
-		w.body.P("  query.append(%s, %s(%s));", codegen.Quote(key), encode, access)
-		w.body.P("}")
-	}
-}
-
-// writeRequest emits the unary transport call.
-func (w *clientWriter) writeRequest(b *plan.BindingPlan, responseType string) {
-	w.body.P("return this.send<%s>({", responseType)
-	w.body.Indent(func() {
-		w.writeRequestFields(b)
-	})
-	w.body.P("});")
-}
-
-// writeStreamRequest emits the streaming transport call. method is serverStream
-// or duplexStream; typeArgs are the stream type arguments.
-func (w *clientWriter) writeStreamRequest(b *plan.BindingPlan, method string, typeArgs ...string) {
-	w.body.P("return this.send.%s<%s>({", method, strings.Join(typeArgs, ", "))
-	w.body.Indent(func() {
-		w.writeRequestFields(b)
-	})
-	w.body.P("});")
-}
-
-func (w *clientWriter) writeRequestFields(b *plan.BindingPlan) {
-	w.body.P("...options,")
-	w.body.P("url: %s,", w.urlExpression(b))
-	w.body.P("method: %s,", codegen.Quote(b.HTTPMethod))
-	switch {
-	case b.BodyAll:
-		w.body.P("body: request,")
-	case b.BodyAccess != nil:
-		w.body.P("body: %s,", codegen.AccessChain("request", b.BodyAccess.Hops))
-	}
 }
 
 // urlExpression renders the URL assembly, including query string appending.
-func (w *clientWriter) urlExpression(b *plan.BindingPlan) string {
+func (b *clientBuilder) urlExpression(binding *plan.BindingPlan) string {
 	var literal strings.Builder
 	literal.WriteString("`")
-	if len(b.Segments) == 0 {
+	if len(binding.Segments) == 0 {
 		// The root template "/" has no segments and would otherwise render as "".
 		literal.WriteString("/")
 	}
-	for _, seg := range b.Segments {
+	for _, seg := range binding.Segments {
 		literal.WriteString("/")
 		if seg.Variable == nil {
 			literal.WriteString(escapeTemplate(seg.Literal))
@@ -441,15 +361,15 @@ func (w *clientWriter) urlExpression(b *plan.BindingPlan) string {
 		}
 		literal.WriteString("}")
 	}
-	if b.Verb != "" {
+	if binding.Verb != "" {
 		// The verb is part of the registered route, so it stays outside the
 		// variable and outside the encoding.
 		literal.WriteString(":")
-		literal.WriteString(escapeTemplate(b.Verb))
+		literal.WriteString(escapeTemplate(binding.Verb))
 	}
 	literal.WriteString("`")
 
-	if len(b.QueryFields) == 0 {
+	if len(binding.QueryFields) == 0 {
 		return literal.String()
 	}
 	// The separator is only added when there is actually a query string, so a call

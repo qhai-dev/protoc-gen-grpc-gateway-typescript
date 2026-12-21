@@ -1,12 +1,11 @@
 // Package model defines the resolved data model consumed by the TypeScript type
-// and client renderers. It is the only package that reads protogen and
-// protoreflect descriptors.
+// and client renderers. It is the only package that reads protoreflect
+// descriptors.
 package model
 
 import (
 	"strings"
 
-	"google.golang.org/protobuf/compiler/protogen"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
@@ -21,7 +20,7 @@ type Model struct {
 
 // File is one proto file scheduled for generation.
 type File struct {
-	proto     *protogen.File
+	desc      protoreflect.FileDescriptor
 	ProtoPath string
 
 	Messages []*Message
@@ -33,13 +32,6 @@ type File struct {
 	// hand-built model), in which case every declaration is kept.
 	retainedMessages map[protoreflect.FullName]bool
 	retainedEnums    map[protoreflect.FullName]bool
-}
-
-// IsEmpty reports whether the file declares no messages, enums or services.
-// Nested declarations cannot exist without a top-level message or enum, so
-// checking the top level is enough.
-func (f *File) IsEmpty() bool {
-	return len(f.Messages) == 0 && len(f.Enums) == 0 && len(f.Services) == 0
 }
 
 // RetainsMessage reports whether m is emitted in this file's output. When no
@@ -150,14 +142,12 @@ type EnumValue struct {
 
 // Field is one proto field with everything the generators need.
 type Field struct {
-	// Name is the property name emitted in TypeScript: json_name by default,
-	// the proto name when use_proto_names=true.
+	// Name is the property name emitted in TypeScript: lowerCamelCase derived
+	// from the proto name by default, the proto name when use_proto_names=true.
 	Name string
 	// ProtoName is always the descriptor's name.
 	ProtoName string
-	// JSONName is the descriptor's canonical JSON name.
-	JSONName string
-	Comment  string
+	Comment   string
 
 	Type        *Type
 	Cardinality Cardinality

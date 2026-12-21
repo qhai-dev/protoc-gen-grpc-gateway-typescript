@@ -7,11 +7,24 @@ import type * as money from "../../common/v1/money.pb.gw.js";
 /**
  * Genre classifies a book.
  */
-export type Genre =
-  | "GENRE_UNSPECIFIED"
-  | "GENRE_FICTION"
-  | "GENRE_NONFICTION"
-  | "GENRE_TECHNICAL";
+export enum Genre {
+  /**
+   * GENRE_UNSPECIFIED is the zero value.
+   */
+  GENRE_UNSPECIFIED = "GENRE_UNSPECIFIED",
+  /**
+   * GENRE_FICTION is narrative fiction.
+   */
+  GENRE_FICTION = "GENRE_FICTION",
+  /**
+   * GENRE_NONFICTION is factual prose.
+   */
+  GENRE_NONFICTION = "GENRE_NONFICTION",
+  /**
+   * GENRE_TECHNICAL is technical or reference material.
+   */
+  GENRE_TECHNICAL = "GENRE_TECHNICAL",
+}
 
 /**
  * Author is the person who wrote a book.

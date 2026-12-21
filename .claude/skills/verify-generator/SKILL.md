@@ -56,6 +56,7 @@ Then execute a driver against a recording transport — no network, no server:
 ```ts
 // $RUN/driver.ts
 import { BookstoreService } from "./proto/bookstore/v1/bookstore.pb.gw.js";
+import { Genre } from "./proto/bookstore/v1/types.pb.gw.js";
 import type { HttpRequest, HttpRequestOptions } from "./proto/bookstore/v1/bookstore.pb.gw.js";
 
 const calls: Array<Pick<HttpRequestOptions, "method" | "url" | "body">> = [];
@@ -66,7 +67,7 @@ const send: HttpRequest = async <T>(options: HttpRequestOptions): Promise<T> => 
 const bookstore = new BookstoreService(send);
 
 await bookstore.GetShelf({ shelf: "shelves/1" });
-await bookstore.ListBooks({ shelf: "shelves/1", pageSize: 0, filter: { genre: "GENRE_TECHNICAL" } });
+await bookstore.ListBooks({ shelf: "shelves/1", pageSize: 0, filter: { genre: Genre.GENRE_TECHNICAL } });
 try {
   await bookstore.GetShelf({});
 } catch (err) {
@@ -81,7 +82,7 @@ bash .claude/skills/verify-generator/scripts/verify.sh execute "$RUN" driver.ts
 
 `execute` compiles the run directory to `$RUN/dist` and runs `node $RUN/dist/driver.js`; its log holds the tsc and node exit codes and the driver's stdout.
 
-Error paths are driven the same way: an invalid parameter or annotation makes protoc exit 1 with `--ts_out: <message>` in `gen.log` (the plugin itself exits 0 and reports the error in `CodeGeneratorResponse.error`, which is what protoc and Buf expect). Example: `<param>` = `enum_style=bad`.
+Error paths are driven the same way: an invalid parameter or annotation makes protoc exit 1 with `--ts_out: <message>` in `gen.log` (the plugin itself exits 0 and reports the error in `CodeGeneratorResponse.error`, which is what protoc and Buf expect). Example: `<param>` = `use_proto_names=maybe`.
 
 See `features/README.md` for the feature map and one file per user-facing feature.
 

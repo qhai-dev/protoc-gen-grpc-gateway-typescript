@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { UserRole } from "@examples/apis";
 import { users } from "./client";
 
 type DemoAction = {
@@ -13,7 +14,7 @@ const actions: DemoAction[] = [
       users.ListUsers({
         pageSize: 20,
         query: "ada",
-        roles: ["USER_ROLE_ADMIN"],
+        roles: [UserRole.USER_ROLE_ADMIN],
         activeOnly: true,
         labels: { team: "platform" },
       }),
@@ -29,7 +30,7 @@ const actions: DemoAction[] = [
         user: {
           displayName: "Grace Hopper",
           email: "grace@example.com",
-          role: "USER_ROLE_MEMBER",
+          role: UserRole.USER_ROLE_MEMBER,
           active: true,
           labels: { team: "compiler" },
         },

@@ -22,21 +22,20 @@ Well-known types and `google.api.HttpBody` are inlined as TypeScript types.
 Their proto files, and the `google.api` annotation descriptors (`annotations`,
 `http`, `httpbody`), are never generated even when Buf runs with
 `include_imports`. Other protos, including other `google/protobuf` or
-`google/api` files, can be generated normally or mapped to an external module
-with `M<proto>=<module>`.
+`google/api` files, can be generated normally.
 
 ## Repository layout
 
 ```
 main.go                  protocol entry point: request in, response out
 internal/config          every protoc parameter in one Options value
-internal/plugin          request preparation and the protoc protocol boundary
+internal/plugin          the protoc protocol boundary
 internal/naming          output paths, type/field names and import specifiers
 internal/wkt             well-known type classification
 internal/httprule        google.api.http templates, bodies and query leaves
 internal/model           resolved proto model: canonical field identity, bindings, access chains
 internal/plan            per-file rendering plan: declarations, imports, helpers, reserved names, method names, query encoding
-internal/generator       pure TypeScript renderers consuming the model and plan
+internal/generator       embedded-template TypeScript renderers consuming the model and plan
 internal/codegen         TypeScript syntax, fixed helpers, transport contract, output writer
 examples/                pnpm workspace: proto package plus two Vite React apps
 examples/apis            @examples/apis: proto sources and generated client, built with tsc
@@ -61,8 +60,8 @@ protoc \
   user/v1/user.proto
 ```
 
-Protos do not need `option go_package`; the plugin synthesizes an internal
-mapping, so it works in projects that have no Go code.
+Protos do not need `option go_package`; the plugin reads descriptors directly
+and does not depend on `protogen`, so it works in projects that have no Go code.
 
 ## Generated client
 
@@ -197,8 +196,8 @@ uses (`Record`, `Promise`, `String`, `Object`, `JSON`, `URLSearchParams`,
   body-field bindings are generation errors.
 - **`response_body`** changes the resolved type: the HTTP body is the field, not
   the wrapper message.
-- **`additional_bindings`** become extra methods named `<method>Binding2`,
-  `<method>Binding3`, and so on.
+- **`additional_bindings`** are ignored: one RPC maps to one client method, using
+  the primary `google.api.http` rule only.
 
 Every method carries its proto leading comment as JSDoc.
 
@@ -251,10 +250,10 @@ are sent with `stream.send(...)`. `response_body` applies to streamed messages
 the same way it applies to unary responses.
 
 The generator does not emit an SSE or WebSocket runtime: the transport
-implementation decides how to deliver events and send messages. Client-streaming
-only RPCs have no grpc-gateway HTTP route and are always skipped with a comment.
-`streaming=skip` skips every streaming RPC with a comment; `streaming=error`
-makes any streaming RPC a generation error.
+implementation decides how to deliver events and send messages. Streaming is
+handled per method: unary and streaming methods in the same service are
+generated side by side. Client-streaming-only RPCs have no grpc-gateway HTTP
+route and are skipped with a comment.
 
 ### Emitted declarations
 
@@ -270,9 +269,8 @@ generated proto that an HTTP method references stays in that file. Proto files
 with no services are treated as shared type modules and keep every declaration,
 and the types those declarations reference in service files stay there too.
 
-A referenced proto that is neither generated in the same request nor mapped with
-`M<proto>=<module>` is a generation error, so the output never imports a file
-that does not exist.
+A referenced proto that is not generated in the same request is a generation
+error, so the output never imports a file that does not exist.
 
 ## Types
 
@@ -305,30 +303,20 @@ written `Outer.Inner`.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `additional_bindings` | `methods` | `methods` emits one method per binding; `ignore` keeps only the primary |
-| `strict_http` | `false` | error on an RPC without a `google.api.http` rule, checked before streaming and client-streaming skips |
-| `streaming` | `generate` | `generate` emits server and bidi streaming; `skip` leaves a comment; `error` fails generation |
 | `import_extension` | (empty) | extension appended to relative imports |
-| `use_proto_names` | `false` | emit proto field names instead of `json_name` |
-| `enum_style` | `union` | `union`, `const` or `enum` |
-| `oneof_style` | `union` | `union` or `flat` |
-| `emit_comments` | `true` | render proto leading comments as JSDoc |
-| `M<proto>=<module>` | none | map an external proto to a module specifier; overrides the skip list |
+| `use_proto_names` | `false` | emit proto field names instead of lowerCamelCase derived from the proto field name |
 
-`empty_files=skip` omits protos that declare no messages, enums or services; the
-default `emit` keeps a header-only file so Bazel can declare outputs ahead of
-time.
+Field naming matches `protoc-gen-grpc-gateway-ts`: by default property names
+are lowerCamelCase derived from the proto field name, so explicit `json_name`
+options are not used; `use_proto_names=true` keeps the proto spelling.
 
-For `M<proto>=<module>`, the external module must export each mapped type under
-the same TypeScript name this plugin would give it (`Outer.Inner` for nested
-types): imports are namespace-qualified (`x.TypeName`), and the mapping only
-replaces the module specifier, not the type names. Mappings are read from the
-raw request parameter before protogen sees (and consumes) them, and an explicit
-mapping overrides the default skip list for that proto.
+Every requested proto produces a `.pb.gw.ts` file; a proto with no declarations
+produces a header-only file so build systems can declare outputs ahead of time.
 
 ### Oneof
 
-The default form makes exclusivity a compile-time property:
+Oneof fields are emitted as a union that makes exclusivity a compile-time
+property, matching `protoc-gen-grpc-gateway-ts`:
 
 ```ts
 export type Payment =
@@ -351,8 +339,7 @@ export type Multi =
 // two groups: (A | unset) & (B | unset)
 ```
 
-Output grows with the number of members, not their product. `oneof_style=flat`
-emits plain optional members instead.
+Output grows with the number of members, not their product.
 
 A single-member oneof is a plain optional property, with no union.
 

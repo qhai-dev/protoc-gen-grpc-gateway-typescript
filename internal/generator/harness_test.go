@@ -3,7 +3,6 @@ package generator_test
 import (
 	"testing"
 
-	"google.golang.org/protobuf/compiler/protogen"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/pluginpb"
 
@@ -12,9 +11,9 @@ import (
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/plugin"
 )
 
-// runRequest feeds a request through the real entry point: parameter parsing
-// (including M mappings), descriptor preparation, model construction, rendering and
-// response assembly. No step of the production path is simulated.
+// runRequest feeds a request through the real entry point: parameter parsing,
+// model construction, rendering and response assembly. No step of the
+// production path is simulated.
 func runRequest(t *testing.T, req *pluginpb.CodeGeneratorRequest, parameter string, mutate func(*config.Options)) *pluginpb.CodeGeneratorResponse {
 	t.Helper()
 
@@ -23,7 +22,5 @@ func runRequest(t *testing.T, req *pluginpb.CodeGeneratorRequest, parameter stri
 	if mutate != nil {
 		mutate(cfg)
 	}
-	return plugin.Handle(req, cfg, func(p *protogen.Plugin) error {
-		return generator.GenerateAll(p, cfg)
-	})
+	return plugin.Handle(req, cfg, generator.GenerateAll)
 }
