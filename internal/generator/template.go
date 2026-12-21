@@ -72,12 +72,7 @@ const clientTemplateText = `{{define "service" -}}
 {{range .QuerySkipComments}}  {{.}}
 {{end}}{{with jsdoc .Comment 1}}{{.}}
 {{end}}  {{if .Async}}async {{end}}{{.Name}}({{.Params}}): {{.ReturnType}} {
-{{range $i, $c := .Checks}}{{if $i}}
-{{end}}    if ({{$c.Access}} == null) {
-      throw new Error({{quote $c.Message}});
-    }
-{{end}}{{if and .Checks .HasQuery}}
-{{end}}{{if .HasQuery}}    const query = new URLSearchParams();
+{{if .HasQuery}}    const query = new URLSearchParams();
 {{range .QueryFields}}{{if eq .Kind "map"}}    Object.entries({{.Access}} ?? {}).forEach(([key, value]) => {
       query.append(` + "`" + `{{.Key}}[${key}]` + "`" + `, {{.Encode}}(value));
     });
@@ -88,7 +83,7 @@ const clientTemplateText = `{{define "service" -}}
       query.append({{quote .Key}}, {{.Encode}}({{.Access}}));
     }
 {{end}}{{end}}    const queryString = query.toString();
-{{end}}{{if or .Checks .HasQuery}}
+{{end}}{{if .HasQuery}}
 {{end}}{{if .VoidRequest}}    void request;
 {{end}}{{if .VoidRequest}}
 {{end}}    return this.send{{if eq .SendKind "serverStream"}}.serverStream{{else if eq .SendKind "duplexStream"}}.duplexStream{{end}}<{{.TypeArgs}}>({

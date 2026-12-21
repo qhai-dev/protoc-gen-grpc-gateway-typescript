@@ -82,10 +82,6 @@ export class UserService {
    * GetUser returns one user by id.
    */
   async GetUser(request: GetUserRequest, options?: HttpCallOptions): Promise<User> {
-    if (request.id == null) {
-      throw new Error("missing required path parameter: id");
-    }
-
     return this.send<User>({
       ...options,
       url: `/v1/users/${encodeURIComponent(String(request.id))}`,
@@ -141,10 +137,6 @@ export class UserService {
    * UpdateUser updates a user identified by a nested path variable.
    */
   async UpdateUser(request: UpdateUserRequest, options?: HttpCallOptions): Promise<User> {
-    if (request.user?.id == null) {
-      throw new Error("missing required path parameter: user.id");
-    }
-
     const query = new URLSearchParams();
     if (request.updateMask != null) {
       query.append("updateMask", String(request.updateMask));

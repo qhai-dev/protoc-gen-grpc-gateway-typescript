@@ -115,9 +115,6 @@ export class UserService {
   }
 
   async GetUser(request: GetUserRequest, options?: HttpCallOptions): Promise<User> {
-    if (request.id == null) {
-      throw new Error("missing required path parameter: id");
-    }
     return this.send<User>({
       ...options,
       url: `/v1/users/${encodeURIComponent(String(request.id))}`,

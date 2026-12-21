@@ -67,7 +67,6 @@ type methodView struct {
 	Name              string
 	Params            string
 	ReturnType        string
-	Checks            []checkView
 	HasQuery          bool
 	QueryFields       []queryFieldView
 	VoidRequest       bool
@@ -77,11 +76,6 @@ type methodView struct {
 	HTTPMethod        string
 	BodyKind          string
 	BodyAccess        string
-}
-
-type checkView struct {
-	Access  string
-	Message string
 }
 
 type queryFieldView struct {
@@ -159,17 +153,12 @@ func (b *clientBuilder) method(mb methodBinding) methodView {
 			mb.binding.ClientName, skipped.Path, skipped.Reason))
 	}
 
-	var required []*model.PathVariable
+	usesRequestPath := false
 	for _, pv := range mb.binding.PathVariables {
 		if pv.Literal == "" {
-			required = append(required, pv)
+			usesRequestPath = true
+			break
 		}
-	}
-	for _, pv := range required {
-		v.Checks = append(v.Checks, checkView{
-			Access:  codegen.AccessChain("request", pv.Access.Hops),
-			Message: "missing required path parameter: " + pv.FieldPath.String(),
-		})
 	}
 
 	for _, qf := range mb.binding.QueryFields {
@@ -194,7 +183,7 @@ func (b *clientBuilder) method(mb methodBinding) methodView {
 
 	hasRequest := b.needsRequest(mb.method, mb.binding)
 	if kind == streamNone || hasRequest {
-		v.VoidRequest = len(required) == 0 && len(v.QueryFields) == 0 &&
+		v.VoidRequest = !usesRequestPath && len(v.QueryFields) == 0 &&
 			!mb.binding.BodyAll && mb.binding.BodyAccess == nil
 	}
 
