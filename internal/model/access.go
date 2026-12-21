@@ -29,7 +29,7 @@ func (b *Builder) ResolveAccess(msg protoreflect.MessageDescriptor, path []strin
 	}
 	acc := &Access{}
 	for _, fd := range fds {
-		acc.Hops = append(acc.Hops, naming.FieldName(b.cfg, fd.JSONName(), string(fd.Name())))
+		acc.Hops = append(acc.Hops, naming.FieldName(b.cfg, string(fd.Name())))
 	}
 	last := fds[len(fds)-1]
 	acc.Type = b.resolveType(last)

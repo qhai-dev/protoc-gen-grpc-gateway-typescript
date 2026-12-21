@@ -5,15 +5,17 @@ import (
 	"slices"
 	"strings"
 
-	"google.golang.org/protobuf/compiler/protogen"
+	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/pluginpb"
 
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/httprule"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/naming"
 )
 
-// Builder resolves protogen descriptors into a Model.
+// Builder resolves protoreflect descriptors into a Model.
 type Builder struct {
 	cfg   *config.Options
 	model *Model
@@ -52,8 +54,21 @@ func NewBuilder(cfg *config.Options) *Builder {
 //
 // Every file is indexed, including imports that are never generated: a field may
 // reference a type from an imported proto, and that type still has to be named.
-// Only files that protogen marks for generation produce output.
-func (b *Builder) Build(gen *protogen.Plugin) (*Model, error) {
+// Only files listed in FileToGenerate produce output.
+func (b *Builder) Build(req *pluginpb.CodeGeneratorRequest) (*Model, error) {
+	registry, err := protodesc.NewFiles(&descriptorpb.FileDescriptorSet{File: req.GetProtoFile()})
+	if err != nil {
+		return nil, fmt.Errorf("building descriptor registry: %w", err)
+	}
+
+	toGenerate := make(map[string]bool, len(req.GetFileToGenerate()))
+	for _, path := range req.GetFileToGenerate() {
+		if _, err := registry.FindFileByPath(path); err != nil {
+			return nil, fmt.Errorf("file to generate %q not found in request: %w", path, err)
+		}
+		toGenerate[path] = true
+	}
+
 	// Pass 1: create a File node for every proto file, so that a type can always
 	// name the file it belongs to regardless of request order.
 	//
@@ -61,14 +76,20 @@ func (b *Builder) Build(gen *protogen.Plugin) (*Model, error) {
 	// files (google.type, google.api, and most business APIs do), and keying by
 	// package made every file in it share the last file node, so cross-file
 	// references resolved to the wrong proto or to the file itself.
-	files := make(map[string]*File, len(gen.Files))
-	for _, f := range gen.Files {
-		file := &File{
-			proto:     f,
-			ProtoPath: f.Desc.Path(),
+	descs := make([]protoreflect.FileDescriptor, 0, len(req.GetProtoFile()))
+	files := make(map[string]*File, len(req.GetProtoFile()))
+	for _, fdp := range req.GetProtoFile() {
+		desc, err := registry.FindFileByPath(fdp.GetName())
+		if err != nil {
+			return nil, fmt.Errorf("file %q not found in request: %w", fdp.GetName(), err)
 		}
-		files[f.Desc.Path()] = file
-		if f.Generate && !naming.SkipProto(f.Desc.Path()) {
+		descs = append(descs, desc)
+		file := &File{
+			desc:      desc,
+			ProtoPath: desc.Path(),
+		}
+		files[desc.Path()] = file
+		if toGenerate[desc.Path()] && !naming.SkipProto(desc.Path()) {
 			b.model.Files = append(b.model.Files, file)
 			b.generated[file] = true
 		}
@@ -76,15 +97,16 @@ func (b *Builder) Build(gen *protogen.Plugin) (*Model, error) {
 
 	// Pass 2: index every message and enum before resolving any field, so a
 	// forward reference inside the same file resolves.
-	for _, f := range gen.Files {
-		file := files[f.Desc.Path()]
-		for _, e := range f.Enums {
-			b.indexEnum(e, file, nil)
+	for _, desc := range descs {
+		file := files[desc.Path()]
+		enums := desc.Enums()
+		for i := 0; i < enums.Len(); i++ {
+			b.indexEnum(enums.Get(i), file, nil)
 		}
-		for _, m := range f.Messages {
-			b.indexMessage(m, file, nil)
+		messages := desc.Messages()
+		for i := 0; i < messages.Len(); i++ {
+			b.indexMessage(messages.Get(i), file, nil)
 		}
-
 	}
 	// Pass 3: fill in fields for generated files only.
 	for _, file := range b.model.Files {
@@ -107,47 +129,56 @@ func (b *Builder) Build(gen *protogen.Plugin) (*Model, error) {
 
 // indexEnum registers one enum. Nested enums keep their simple TSName and are
 // placed in the namespace of their enclosing message at render time.
-func (b *Builder) indexEnum(pe *protogen.Enum, file *File, scope []string) {
-	parts := append(slices.Clone(scope), string(pe.Desc.Name()))
+func (b *Builder) indexEnum(pe protoreflect.EnumDescriptor, file *File, scope []string) {
+	parts := append(slices.Clone(scope), string(pe.Name()))
 	e := &Enum{
-		TSName:   string(pe.Desc.Name()),
+		TSName:   string(pe.Name()),
 		TSPath:   parts,
-		FullName: pe.Desc.FullName(),
+		FullName: pe.FullName(),
 		File:     file,
 	}
 	b.reserve(file, e.TSQualifiedName(), e.FullName, func() bool { return file.RetainsEnum(e) })
-	for _, v := range pe.Values {
+	values := pe.Values()
+	for i := 0; i < values.Len(); i++ {
+		v := values.Get(i)
 		e.Values = append(e.Values, &EnumValue{
-			Name:    string(v.Desc.Name()),
-			Number:  int32(v.Desc.Number()),
-			Comment: string(v.Comments.Leading),
+			Name:    string(v.Name()),
+			Number:  int32(v.Number()),
+			Comment: leadingComment(v),
 		})
 	}
 	b.model.putEnum(e)
 }
 
 // indexMessage registers one message and recurses into its children.
-func (b *Builder) indexMessage(pm *protogen.Message, file *File, scope []string) {
-	if pm.Desc.IsMapEntry() {
+func (b *Builder) indexMessage(pm protoreflect.MessageDescriptor, file *File, scope []string) {
+	if pm.IsMapEntry() {
 		return
 	}
-	parts := append(slices.Clone(scope), string(pm.Desc.Name()))
+	parts := append(slices.Clone(scope), string(pm.Name()))
 	m := &Message{
-		TSName:   string(pm.Desc.Name()),
+		TSName:   string(pm.Name()),
 		TSPath:   parts,
-		FullName: pm.Desc.FullName(),
-		WKT:      ClassifyMessage(pm.Desc),
+		FullName: pm.FullName(),
+		WKT:      ClassifyMessage(pm),
 		File:     file,
 	}
 	b.reserve(file, m.TSQualifiedName(), m.FullName, func() bool { return file.RetainsMessage(m) })
 	b.model.putMessage(m)
 
-	for _, e := range pm.Enums {
-		b.indexEnum(e, file, parts)
+	enums := pm.Enums()
+	for i := 0; i < enums.Len(); i++ {
+		b.indexEnum(enums.Get(i), file, parts)
 	}
-	for _, nested := range pm.Messages {
-		b.indexMessage(nested, file, parts)
+	messages := pm.Messages()
+	for i := 0; i < messages.Len(); i++ {
+		b.indexMessage(messages.Get(i), file, parts)
 	}
+}
+
+// leadingComment returns the proto source comment attached to desc.
+func leadingComment(desc protoreflect.Descriptor) string {
+	return desc.ParentFile().SourceLocations().ByDescriptor(desc).LeadingComments
 }
 
 // reserve records the TypeScript name a declaration asks for. Collisions are
@@ -227,38 +258,46 @@ func hasRetainedDescendant(file *File, m *Message) bool {
 	return false
 }
 
-// resolveFile attaches fields, oneofs and nested declarations, using protogen
-// nodes because they carry the source comments.
+// resolveFile attaches fields, oneofs and nested declarations, using
+// protoreflect descriptors because they carry the source comments.
 func (b *Builder) resolveFile(file *File) {
-	for _, pe := range file.proto.Enums {
-		if e := b.model.LookupEnum(pe.Desc.FullName()); e != nil {
-			e.Comment = string(pe.Comments.Leading)
+	enums := file.desc.Enums()
+	for i := 0; i < enums.Len(); i++ {
+		pe := enums.Get(i)
+		if e := b.model.LookupEnum(pe.FullName()); e != nil {
+			e.Comment = leadingComment(pe)
 			file.Enums = append(file.Enums, e)
 		}
 	}
-	for _, pm := range file.proto.Messages {
-		if pm.Desc.IsMapEntry() {
+	messages := file.desc.Messages()
+	for i := 0; i < messages.Len(); i++ {
+		pm := messages.Get(i)
+		if pm.IsMapEntry() {
 			continue
 		}
 		file.Messages = append(file.Messages, b.resolveMessage(pm))
 	}
 }
 
-func (b *Builder) resolveMessage(pm *protogen.Message) *Message {
-	m := b.model.LookupMessage(pm.Desc.FullName())
+func (b *Builder) resolveMessage(pm protoreflect.MessageDescriptor) *Message {
+	m := b.model.LookupMessage(pm.FullName())
 	if m == nil {
 		return nil
 	}
-	m.Comment = string(pm.Comments.Leading)
+	m.Comment = leadingComment(pm)
 
-	for _, pe := range pm.Enums {
-		if e := b.model.LookupEnum(pe.Desc.FullName()); e != nil {
-			e.Comment = string(pe.Comments.Leading)
+	enums := pm.Enums()
+	for i := 0; i < enums.Len(); i++ {
+		pe := enums.Get(i)
+		if e := b.model.LookupEnum(pe.FullName()); e != nil {
+			e.Comment = leadingComment(pe)
 			m.Enums = append(m.Enums, e)
 		}
 	}
-	for _, nested := range pm.Messages {
-		if nested.Desc.IsMapEntry() {
+	messages := pm.Messages()
+	for i := 0; i < messages.Len(); i++ {
+		nested := messages.Get(i)
+		if nested.IsMapEntry() {
 			continue
 		}
 		if nm := b.resolveMessage(nested); nm != nil {
@@ -268,28 +307,31 @@ func (b *Builder) resolveMessage(pm *protogen.Message) *Message {
 
 	// A synthetic oneof exists only to carry proto3 `optional`; it must never be
 	// modelled as a business oneof, or the field would be forced into a union.
-	oneofs := make(map[string]*Oneof, len(pm.Oneofs))
-	for _, po := range pm.Oneofs {
-		if po.Desc.IsSynthetic() {
+	oneofs := make(map[string]*Oneof, pm.Oneofs().Len())
+	poList := pm.Oneofs()
+	for i := 0; i < poList.Len(); i++ {
+		po := poList.Get(i)
+		if po.IsSynthetic() {
 			continue
 		}
-		o := &Oneof{Name: string(po.Desc.Name())}
+		o := &Oneof{Name: string(po.Name())}
 		oneofs[o.Name] = o
 		m.Oneofs = append(m.Oneofs, o)
 	}
 
-	for _, pf := range pm.Fields {
+	fields := pm.Fields()
+	for i := 0; i < fields.Len(); i++ {
+		pf := fields.Get(i)
 		f := &Field{
-			Name:      naming.FieldName(b.cfg, pf.Desc.JSONName(), string(pf.Desc.Name())),
-			ProtoName: string(pf.Desc.Name()),
-			JSONName:  pf.Desc.JSONName(),
-			Comment:   string(pf.Comments.Leading),
-			Type:      b.resolveType(pf.Desc),
+			Name:      naming.FieldName(b.cfg, string(pf.Name())),
+			ProtoName: string(pf.Name()),
+			Comment:   leadingComment(pf),
+			Type:      b.resolveType(pf),
 		}
-		if pf.Desc.IsList() {
+		if pf.IsList() {
 			f.Cardinality = Repeated
 		}
-		if od := pf.Desc.ContainingOneof(); od != nil && !od.IsSynthetic() {
+		if od := pf.ContainingOneof(); od != nil && !od.IsSynthetic() {
 			if o, ok := oneofs[string(od.Name())]; ok {
 				o.Fields = append(o.Fields, f)
 				f.Oneof = o
@@ -338,15 +380,18 @@ func (b *Builder) resolveSingular(fd protoreflect.FieldDescriptor) *Type {
 // resolveServices builds every service, method and HTTP binding of a generated
 // file.
 func (b *Builder) resolveServices(file *File) error {
-	for _, ps := range file.proto.Services {
+	services := file.desc.Services()
+	for i := 0; i < services.Len(); i++ {
+		ps := services.Get(i)
 		svc := &Service{
-			Name:    string(ps.Desc.Name()),
-			Comment: string(ps.Comments.Leading),
+			Name:    string(ps.Name()),
+			Comment: leadingComment(ps),
 		}
 		emitted := func() bool { return b.serviceEmitted(svc) }
-		b.reserve(file, svc.Name, ps.Desc.FullName(), emitted)
-		for _, pm := range ps.Methods {
-			m, err := b.buildMethod(pm)
+		b.reserve(file, svc.Name, ps.FullName(), emitted)
+		methods := ps.Methods()
+		for j := 0; j < methods.Len(); j++ {
+			m, err := b.buildMethod(methods.Get(j))
 			if err != nil {
 				return err
 			}
@@ -368,83 +413,61 @@ func (b *Builder) serviceEmitted(svc *Service) bool {
 	return false
 }
 
-func (b *Builder) buildMethod(pm *protogen.Method) (*Method, error) {
+func (b *Builder) buildMethod(pm protoreflect.MethodDescriptor) (*Method, error) {
 	m := &Method{
-		Name:            string(pm.Desc.Name()),
-		Comment:         string(pm.Comments.Leading),
-		Input:           b.model.LookupMessage(pm.Input.Desc.FullName()),
-		Output:          b.model.LookupMessage(pm.Output.Desc.FullName()),
-		Streaming:       pm.Desc.IsStreamingClient() || pm.Desc.IsStreamingServer(),
-		ClientStreaming: pm.Desc.IsStreamingClient(),
-		ServerStreaming: pm.Desc.IsStreamingServer(),
+		Name:            string(pm.Name()),
+		Comment:         leadingComment(pm),
+		Input:           b.model.LookupMessage(pm.Input().FullName()),
+		Output:          b.model.LookupMessage(pm.Output().FullName()),
+		Streaming:       pm.IsStreamingClient() || pm.IsStreamingServer(),
+		ClientStreaming: pm.IsStreamingClient(),
+		ServerStreaming: pm.IsStreamingServer(),
 	}
 
-	if m.Streaming && b.cfg.Streaming == config.StreamingError {
-		return nil, fmt.Errorf("streaming RPCs are disabled (streaming=error)")
-	}
-
-	// Parse the primary rule before applying skip modes. strict_http must still
-	// reject a missing annotation when the method would otherwise be skipped for
-	// streaming or for being client-streaming-only.
-	primaryRules, err := httprule.Rules(pm.Desc, false)
+	rules, err := httprule.Rules(pm)
 	if err != nil {
 		return nil, err
 	}
-	if len(primaryRules) == 0 && b.cfg.StrictHTTP {
-		return nil, fmt.Errorf("missing google.api.http annotation (strict_http=true)")
-	}
 
-	if m.Streaming && b.cfg.Streaming == config.StreamingSkip {
-		m.SkipReason = "streaming RPC skipped (streaming=skip)"
-		return m, nil
-	}
 	// grpc-gateway has no HTTP route for a client-streaming-only RPC; bidi and
 	// server-streaming calls can be generated through the stream transport.
 	if m.ClientStreaming && !m.ServerStreaming {
 		m.SkipReason = "client-streaming RPC: not supported"
 		return m, nil
 	}
-	if len(primaryRules) == 0 {
+	if len(rules) == 0 {
 		m.SkipReason = "no google.api.http annotation"
 		return m, nil
-	}
-
-	rules := primaryRules
-	if b.cfg.AdditionalBindings == config.AdditionalBindingsMethods {
-		rules, err = httprule.Rules(pm.Desc, true)
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	// Canonicalize every annotation path to proto field names before anything
 	// downstream (query exclusion, access resolution) compares paths.
 	for i, rule := range rules {
-		tmpl, err := canonicalTemplate(pm.Desc.Input(), rule.Template, pm.Desc, i)
+		tmpl, err := canonicalTemplate(pm.Input(), rule.Template, pm, i)
 		if err != nil {
 			return nil, err
 		}
 		rule.Template = tmpl
 		if !rule.Body.Empty() && !rule.Body.IsRoot() {
-			body, err := canonicalFieldPath(pm.Desc.Input(), rule.Body)
+			body, err := canonicalFieldPath(pm.Input(), rule.Body)
 			if err != nil {
-				return nil, fmt.Errorf("%s: http rule %d: body: %w", pm.Desc.FullName(), i+1, err)
+				return nil, fmt.Errorf("%s: http rule %d: body: %w", pm.FullName(), i+1, err)
 			}
 			rule.Body = body
 		}
 		if !rule.ResponseBody.Empty() {
-			responseBody, err := canonicalFieldPath(pm.Desc.Output(), rule.ResponseBody)
+			responseBody, err := canonicalFieldPath(pm.Output(), rule.ResponseBody)
 			if err != nil {
-				return nil, fmt.Errorf("%s: http rule %d: response_body: %w", pm.Desc.FullName(), i+1, err)
+				return nil, fmt.Errorf("%s: http rule %d: response_body: %w", pm.FullName(), i+1, err)
 			}
 			rule.ResponseBody = responseBody
 		}
 	}
 
 	for i, rule := range rules {
-		if ClassifyMessage(pm.Desc.Input()) != WKTNone {
-			if err := validateWKTInputRule(pm.Desc.Input(), rule); err != nil {
-				return nil, fmt.Errorf("%s: http rule %d: %w", pm.Desc.FullName(), i+1, err)
+		if ClassifyMessage(pm.Input()) != WKTNone {
+			if err := validateWKTInputRule(pm.Input(), rule); err != nil {
+				return nil, fmt.Errorf("%s: http rule %d: %w", pm.FullName(), i+1, err)
 			}
 		}
 		binding := &Binding{
@@ -466,12 +489,12 @@ func (b *Builder) buildMethod(pm *protogen.Method) (*Method, error) {
 				continue
 			}
 			v := seg.Variable
-			acc, err := b.ResolveAccess(pm.Desc.Input(), v.FieldPath)
+			acc, err := b.ResolveAccess(pm.Input(), v.FieldPath)
 			if err != nil {
 				return nil, err
 			}
 			if err := validatePathVariable(v.FieldPath, acc); err != nil {
-				return nil, fmt.Errorf("%s: %w", pm.Desc.FullName(), err)
+				return nil, fmt.Errorf("%s: %w", pm.FullName(), err)
 			}
 			pv := &PathVariable{
 				FieldPath: v.FieldPath,
@@ -483,14 +506,14 @@ func (b *Builder) buildMethod(pm *protogen.Method) (*Method, error) {
 			binding.Segments = append(binding.Segments, BindingSegment{Variable: pv})
 		}
 		if !binding.BodyAll && !binding.Body.Empty() {
-			acc, err := b.ResolveAccess(pm.Desc.Input(), binding.Body)
+			acc, err := b.ResolveAccess(pm.Input(), binding.Body)
 			if err != nil {
 				return nil, err
 			}
 			binding.BodyAccess = acc
 		}
 		if !binding.ResponseBody.Empty() {
-			acc, err := b.ResolveAccess(pm.Desc.Output(), binding.ResponseBody)
+			acc, err := b.ResolveAccess(pm.Output(), binding.ResponseBody)
 			if err != nil {
 				return nil, err
 			}
@@ -498,7 +521,7 @@ func (b *Builder) buildMethod(pm *protogen.Method) (*Method, error) {
 		}
 
 		leaves, err := httprule.QueryLeaves(
-			pm.Desc.Input(), rule.Template.BoundPaths(), rule.Body, binding.BodyAll,
+			pm.Input(), rule.Template.BoundPaths(), rule.Body, binding.BodyAll,
 		)
 		if err != nil {
 			return nil, err
@@ -514,7 +537,7 @@ func (b *Builder) buildMethod(pm *protogen.Method) (*Method, error) {
 				})
 				continue
 			}
-			qf, err := b.buildQueryField(pm.Desc.Input(), leaf)
+			qf, err := b.buildQueryField(pm.Input(), leaf)
 			if err != nil {
 				return nil, err
 			}

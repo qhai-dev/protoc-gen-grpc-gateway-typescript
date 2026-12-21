@@ -66,32 +66,6 @@ func TestSamePackageMultipleFiles(t *testing.T) {
 	}
 }
 
-// TestModuleMapParameterIsHonoured drives M<proto>=<module> through the real
-// request parameter. protogen intercepts M before ParamFunc, so this fails
-// unless the plugin records the mapping from the raw parameter first.
-func TestModuleMapParameterIsHonoured(t *testing.T) {
-	out := generateFromRequest(t, twoFileRequest(t), "import_extension=.js,Mdual/v1/a.proto=@acme/dual")
-
-	bType := out["dual/v1/b.pb.gw.ts"]
-	if want := `import type * as a from "@acme/dual";`; !strings.Contains(bType, want) {
-		t.Errorf("M mapping must replace the relative import\nwant %q in:\n%s", want, bType)
-	}
-	if strings.Contains(bType, "a.pb.gw.js") {
-		t.Errorf("a mapped proto must not keep a relative import:\n%s", bType)
-	}
-}
-
-// TestModuleMapDropsGoPackageName checks protoc-gen-go's `module;import;package`
-// shape: the TypeScript specifier keeps only the module part.
-func TestModuleMapDropsGoPackageName(t *testing.T) {
-	out := generateFromRequest(t, twoFileRequest(t), "Mdual/v1/a.proto=@acme/dual;dualpkg")
-
-	bType := out["dual/v1/b.pb.gw.ts"]
-	if want := `from "@acme/dual";`; !strings.Contains(bType, want) {
-		t.Errorf("the Go package-name suffix must be dropped\nwant %q in:\n%s", want, bType)
-	}
-}
-
 func keys(m map[string]string) []string {
 	return slices.Sorted(maps.Keys(m))
 }

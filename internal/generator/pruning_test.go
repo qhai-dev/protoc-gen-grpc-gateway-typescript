@@ -66,7 +66,7 @@ func pruningRequest(t *testing.T) *pluginpb.CodeGeneratorRequest {
 	}
 
 	watch := methodWithRule("Watch", "api.v1.WatchReq", "api.v1.WatchRes", getRule("/v1/watch"))
-	watch.ServerStreaming = proto.Bool(true)
+	watch.ClientStreaming = proto.Bool(true)
 	file.Service = []*descriptorpb.ServiceDescriptorProto{{
 		Name: proto.String("ThingService"),
 		Method: []*descriptorpb.MethodDescriptorProto{
@@ -89,23 +89,23 @@ func pruningRequest(t *testing.T) *pluginpb.CodeGeneratorRequest {
 // TestUnusedDeclarationsAndSkippedRPCsArePruned keeps only types reachable from
 // generated HTTP methods, including nested types whose parent is not retained.
 func TestUnusedDeclarationsAndSkippedRPCsArePruned(t *testing.T) {
-	out := generateFromRequest(t, pruningRequest(t), "streaming=skip")
+	out := generateFromRequest(t, pruningRequest(t), "")
 	client := out["api/v1/thing.pb.gw.ts"]
 
 	for _, want := range []string{
 		"export type Req = {",
 		"export type Res = {",
 		"export type Shared = {",
-		"export type SharedEnum =",
+		"export enum SharedEnum {",
 		"export namespace Holder {",
 		"  export type UsedNested = {",
-		"  export type InnerEnum =",
+		"  export enum InnerEnum {",
 		"shared?: Shared;",
 		"nested?: Holder.UsedNested;",
 		"kind?: Holder.InnerEnum;",
 		"kind?: SharedEnum;",
 		"// Ping not generated: no google.api.http annotation",
-		"// Watch not generated: streaming RPC skipped (streaming=skip)",
+		"// Watch not generated: client-streaming RPC: not supported",
 	} {
 		if !strings.Contains(client, want) {
 			t.Errorf("output is missing %q\n%s", want, client)
@@ -113,7 +113,7 @@ func TestUnusedDeclarationsAndSkippedRPCsArePruned(t *testing.T) {
 	}
 	for _, unwanted := range []string{
 		"export type Unused =",
-		"export type UnusedEnum =",
+		"export enum UnusedEnum {",
 		"export type PingReq =",
 		"export type PingRes =",
 		"export type WatchReq =",
@@ -121,7 +121,7 @@ func TestUnusedDeclarationsAndSkippedRPCsArePruned(t *testing.T) {
 		"export type Holder =",
 		"export type Holder_DeadNested =",
 		"export type Holder_UsedNested =",
-		"export type Holder_InnerEnum =",
+		"Holder_InnerEnum",
 	} {
 		if strings.Contains(client, unwanted) {
 			t.Errorf("unused declaration must be pruned: %q\n%s", unwanted, client)

@@ -67,7 +67,7 @@ export async function ListUsers(
 每个 HTTP binding 生成一个顶层 `export async function`：
 
 - 参数顺序固定：`send: HttpRequest`、`request: XxxRequest`、`options?: HttpCallOptions`。
-- 方法名沿用 binding 的 `ClientName`：`GetUser`、`GetUserBinding2` 等。
+- 方法名沿用 binding 的 `ClientName`：一个 RPC 对应一个方法，使用主 `google.api.http` binding。
 - 同一 proto 文件里的多个 service 共享顶层命名空间；model 已保证方法名在文件内唯一。
 - 返回值、路径、query、body、`response_body` 的生成逻辑与 class 形态完全一致。
 
@@ -212,7 +212,7 @@ const users = {
 - **没有 service 实例**：不能在运行时用 `instanceof`、继承或覆写方法；依赖注入表现为
   参数注入而不是对象装配。
 - **顶层命名空间**：同一文件多个 service 的方法都在顶层导出，依赖 model 的唯一命名；
-  方法名冲突会被自动编号（如 `Binding2`）或需要 proto 侧注意。
+  方法名冲突会被自动编号或需要 proto 侧注意。
 - **服务级文档/分组弱**：service 只体现为注释和函数集合；IDE 里不像 class 那样聚合。
 - **仍然需要保留类型契约**：`HttpRequest` 等固定类型仍内联在每个文件，不生成共享 runtime。
 

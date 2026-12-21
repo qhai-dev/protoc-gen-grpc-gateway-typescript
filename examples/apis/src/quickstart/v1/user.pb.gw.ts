@@ -2,12 +2,13 @@
 // @grpc-gateway-typescript-contract: v2
 // source: quickstart/v1/user.proto
 /**
- * UserRole is emitted as a string literal union by default.
+ * UserRole is emitted as a TypeScript enum with string values.
  */
-export type UserRole =
-  | "USER_ROLE_UNSPECIFIED"
-  | "USER_ROLE_ADMIN"
-  | "USER_ROLE_MEMBER";
+export enum UserRole {
+  USER_ROLE_UNSPECIFIED = "USER_ROLE_UNSPECIFIED",
+  USER_ROLE_ADMIN = "USER_ROLE_ADMIN",
+  USER_ROLE_MEMBER = "USER_ROLE_MEMBER",
+}
 
 /**
  * User is the resource returned by every method.

@@ -177,7 +177,7 @@ func buildFile(f *model.File, cfg *config.Options, generated map[string]bool) (*
 	if err := checkHelperCollisions(f.ProtoPath, fp.reserved, declared); err != nil {
 		return nil, err
 	}
-	if err := checkTypeScriptNameCollisions(f.ProtoPath, fp, cfg); err != nil {
+	if err := checkTypeScriptNameCollisions(f.ProtoPath, fp); err != nil {
 		return nil, err
 	}
 
@@ -187,7 +187,7 @@ func buildFile(f *model.File, cfg *config.Options, generated map[string]bool) (*
 	// global such as Record. Nested simple names are reserved too because a
 	// namespace body can shadow an import alias used inside it.
 	importSet := codegen.NewImportSet()
-	usedTypes, usedValues := usedTypeScriptGlobals(fp, cfg)
+	usedTypes, usedValues := usedTypeScriptGlobals(fp)
 	reservedNames := slices.Concat(
 		slices.Collect(maps.Keys(fp.reserved)),
 		slices.Collect(maps.Keys(declared)),
@@ -272,17 +272,13 @@ func buildServices(f *model.File) ([]*ServicePlan, bool, bool, bool, error) {
 				ClientStreaming: m.ClientStreaming,
 				ServerStreaming: m.ServerStreaming,
 			}
-			for i, b := range m.Bindings {
+			for _, b := range m.Bindings {
 				transport = true
 				if m.Streaming {
 					streaming = true
 				}
-				name := m.Name
-				if i > 0 {
-					name = fmt.Sprintf("%sBinding%d", m.Name, i+1)
-				}
 				bp := &BindingPlan{
-					ClientName:         uniqueName(name, scope),
+					ClientName:         uniqueName(m.Name, scope),
 					HTTPMethod:         b.HTTPMethod,
 					Verb:               b.Template.Verb,
 					BodyAll:            b.BodyAll,
@@ -390,8 +386,8 @@ func hasBindings(svc *ServicePlan) bool {
 
 // RenderedFields returns fields in the order the type renderer first renders
 // them, which decides alias assignment when two imports share a base alias.
-func RenderedFields(m *model.Message, cfg *config.Options) []*model.Field {
-	if cfg.OneofStyle != config.OneofStyleUnion || len(m.Oneofs) == 0 {
+func RenderedFields(m *model.Message) []*model.Field {
+	if len(m.Oneofs) == 0 {
 		return m.Fields
 	}
 	plain, groups := SplitOneofs(m)
@@ -425,8 +421,8 @@ func checkHelperCollisions(protoPath string, reserved, declared map[string]bool)
 // keywords or that shadow global types and values used by the generated file.
 // A message named Record would turn every map type into a reference to the
 // local non-generic Record alias.
-func checkTypeScriptNameCollisions(protoPath string, fp *FilePlan, cfg *config.Options) error {
-	typeNames, valueNames := emittedNamespaces(fp, cfg)
+func checkTypeScriptNameCollisions(protoPath string, fp *FilePlan) error {
+	typeNames, valueNames := emittedNamespaces(fp)
 	nested := nestedDeclarationNames(fp)
 
 	all := maps.Clone(typeNames)
@@ -463,7 +459,7 @@ func checkTypeScriptNameCollisions(protoPath string, fp *FilePlan, cfg *config.O
 		}
 	}
 
-	usedTypes, usedValues := usedTypeScriptGlobals(fp, cfg)
+	usedTypes, usedValues := usedTypeScriptGlobals(fp)
 	for _, name := range slices.Sorted(maps.Keys(usedTypes)) {
 		if typeNames[name] || (name == "Record" && nested[name]) {
 			return fmt.Errorf(
@@ -490,9 +486,9 @@ func checkTypeScriptNameCollisions(protoPath string, fp *FilePlan, cfg *config.O
 }
 
 // emittedNamespaces returns the top-level type-namespace and value-namespace
-// names the file will declare. A nested enum with a runtime value makes its
+// names the file will declare. An enum with a runtime value makes its
 // namespace root a runtime value too.
-func emittedNamespaces(fp *FilePlan, cfg *config.Options) (typeNames, valueNames map[string]bool) {
+func emittedNamespaces(fp *FilePlan) (typeNames, valueNames map[string]bool) {
 	typeNames = map[string]bool{}
 	valueNames = map[string]bool{}
 	for _, d := range fp.Declarations {
@@ -501,9 +497,7 @@ func emittedNamespaces(fp *FilePlan, cfg *config.Options) (typeNames, valueNames
 			typeNames[d.Message.TSRootName()] = true
 		case DeclarationEnum:
 			typeNames[d.Enum.TSRootName()] = true
-			if cfg.EnumStyle != config.EnumStyleUnion {
-				valueNames[d.Enum.TSRootName()] = true
-			}
+			valueNames[d.Enum.TSRootName()] = true
 		}
 	}
 	for _, svc := range fp.Services {
@@ -516,7 +510,7 @@ func emittedNamespaces(fp *FilePlan, cfg *config.Options) (typeNames, valueNames
 	return typeNames, valueNames
 }
 
-func usedTypeScriptGlobals(fp *FilePlan, cfg *config.Options) (types, values map[string]bool) {
+func usedTypeScriptGlobals(fp *FilePlan) (types, values map[string]bool) {
 	types = map[string]bool{}
 	values = map[string]bool{}
 
@@ -541,7 +535,7 @@ func usedTypeScriptGlobals(fp *FilePlan, cfg *config.Options) (types, values map
 		if len(d.Message.Fields) == 0 {
 			recordNeeded = true
 		}
-		for _, field := range RenderedFields(d.Message, cfg) {
+		for _, field := range RenderedFields(d.Message) {
 			if typeNeedsRecord(field.Type) {
 				recordNeeded = true
 			}

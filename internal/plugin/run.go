@@ -1,6 +1,6 @@
-// Package plugin runs a protoc plugin: it parses the parameter string, prepares
-// the request for protogen and assembles the response. Each plugin binary is a
-// thin main over this.
+// Package plugin runs a protoc plugin: it parses the parameter string, invokes
+// the generator and assembles the response. Each plugin binary is a thin main
+// over this.
 package plugin
 
 import (
@@ -8,13 +8,15 @@ import (
 	"io"
 	"os"
 
-	"google.golang.org/protobuf/compiler/protogen"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/pluginpb"
 
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 )
+
+// GenerateFunc turns a CodeGeneratorRequest into the files of the response.
+type GenerateFunc func(*pluginpb.CodeGeneratorRequest, *config.Options) ([]*pluginpb.CodeGeneratorResponse_File, error)
 
 // supportedFeatures are the protocol features this generator implements:
 // proto3 optional fields and Protobuf Editions. Without the editions bit protoc
@@ -55,31 +57,23 @@ func newResponse() *pluginpb.CodeGeneratorResponse {
 //     annotations — is a user error and goes into CodeGeneratorResponse.error
 //     with exit status 0, so Buf and protoc format it as a generation error
 //     instead of a plugin crash.
-func Handle(req *pluginpb.CodeGeneratorRequest, cfg *config.Options, generate func(*protogen.Plugin) error) *pluginpb.CodeGeneratorResponse {
-	// Parse every parameter once at the boundary. protogen still consumes the
-	// M entries itself for Go import-path bookkeeping, so its ParamFunc is a
-	// no-op: the typed options are already applied.
+func Handle(req *pluginpb.CodeGeneratorRequest, cfg *config.Options, generate GenerateFunc) *pluginpb.CodeGeneratorResponse {
+	// Parse every parameter once at the boundary. After Parse and Validate,
+	// consumers read the typed fields without re-interpreting strings.
 	if err := cfg.Parse(req.GetParameter()); err != nil {
 		return errorResponse(err)
 	}
-
-	prepared := prepareRequest(req, cfg.ModuleMap)
-
-	gen, err := protogen.Options{ParamFunc: func(string, string) error { return nil }}.New(prepared)
-	if err != nil {
-		// protogen request failures are user errors too.
+	if err := cfg.Validate(); err != nil {
 		return errorResponse(err)
 	}
-	gen.SupportedFeatures = supportedFeatures()
-	gen.SupportedEditionsMinimum = minEdition
-	gen.SupportedEditionsMaximum = maxEdition
 
-	if err := cfg.Validate(); err != nil {
-		gen.Error(err)
-	} else if err := generate(gen); err != nil {
-		gen.Error(err)
+	files, err := generate(req, cfg)
+	if err != nil {
+		return errorResponse(err)
 	}
-	return gen.Response()
+	resp := newResponse()
+	resp.File = files
+	return resp
 }
 
 func errorResponse(err error) *pluginpb.CodeGeneratorResponse {
@@ -89,7 +83,7 @@ func errorResponse(err error) *pluginpb.CodeGeneratorResponse {
 }
 
 // Run executes a plugin end to end.
-func Run(cfg *config.Options, generate func(*protogen.Plugin) error) {
+func Run(cfg *config.Options, generate GenerateFunc) {
 	req, err := readRequest(os.Stdin)
 	if err != nil {
 		fail(err)

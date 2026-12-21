@@ -306,8 +306,8 @@ export class BookstoreService {
   }
 
   /**
-   * GetBook looks a book up by shelf/id, or by ISBN. The additional binding
-   * becomes getBookBinding2 and derives its own query parameters.
+   * GetBook looks a book up by shelf/id. The additional binding is ignored:
+   * one RPC maps to one generated client method using the primary rule.
    */
   async GetBook(request: GetBookRequest, options?: HttpCallOptions): Promise<types.Book> {
     if (request.shelf == null) {
@@ -327,31 +327,6 @@ export class BookstoreService {
     return this.send<types.Book>({
       ...options,
       url: `/v1/shelves/${encodeURIComponent(String(request.shelf))}/books/${encodeURIComponent(String(request.bookId))}`.concat(queryString === "" ? "" : `?${queryString}`),
-      method: "GET",
-    });
-  }
-
-  /**
-   * GetBook looks a book up by shelf/id, or by ISBN. The additional binding
-   * becomes getBookBinding2 and derives its own query parameters.
-   */
-  async GetBookBinding2(request: GetBookRequest, options?: HttpCallOptions): Promise<types.Book> {
-    if (request.isbn == null) {
-      throw new Error("missing required path parameter: isbn");
-    }
-
-    const query = new URLSearchParams();
-    if (request.shelf != null) {
-      query.append("shelf", String(request.shelf));
-    }
-    if (request.bookId != null) {
-      query.append("bookId", String(request.bookId));
-    }
-    const queryString = query.toString();
-
-    return this.send<types.Book>({
-      ...options,
-      url: `/v1/isbn/${encodeURIComponent(String(request.isbn))}`.concat(queryString === "" ? "" : `?${queryString}`),
       method: "GET",
     });
   }

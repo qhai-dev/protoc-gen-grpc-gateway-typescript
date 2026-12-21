@@ -10,7 +10,7 @@ import (
 )
 
 // emptyAndFullRequest has one proto that declares nothing and one that declares
-// a message, so empty_files can be observed per file.
+// a message.
 func emptyAndFullRequest(t *testing.T) *pluginpb.CodeGeneratorRequest {
 	t.Helper()
 
@@ -27,15 +27,15 @@ func emptyAndFullRequest(t *testing.T) *pluginpb.CodeGeneratorRequest {
 	}
 }
 
-// TestEmptyFilesEmitByDefault pins the default: every requested proto produces a
-// file, even when it has no declarations, because Bazel declares outputs before
-// running the action.
-func TestEmptyFilesEmitByDefault(t *testing.T) {
+// TestEmptyProtoStillEmitsHeaderOnly pins the behavior: every requested proto
+// produces a file, even when it has no declarations, so Bazel can declare
+// outputs before running the action.
+func TestEmptyProtoStillEmitsHeaderOnly(t *testing.T) {
 	out := generateFromRequest(t, emptyAndFullRequest(t), "")
 
 	empty, ok := out["empty/v1/empty.pb.gw.ts"]
 	if !ok {
-		t.Fatalf("empty proto must be emitted by default, got %v", keys(out))
+		t.Fatalf("empty proto must still be emitted, got %v", keys(out))
 	}
 	if !strings.Contains(empty, "// source: empty/v1/empty.proto") {
 		t.Errorf("empty file must still carry the header:\n%s", empty)
@@ -45,19 +45,6 @@ func TestEmptyFilesEmitByDefault(t *testing.T) {
 	}
 	if _, ok := out["full/v1/full.pb.gw.ts"]; !ok {
 		t.Errorf("non-empty file is missing, got %v", keys(out))
-	}
-}
-
-// TestEmptyFilesSkip covers empty_files=skip, which used to be accepted and
-// silently ignored.
-func TestEmptyFilesSkip(t *testing.T) {
-	out := generateFromRequest(t, emptyAndFullRequest(t), "empty_files=skip")
-
-	if _, ok := out["empty/v1/empty.pb.gw.ts"]; ok {
-		t.Errorf("empty_files=skip must not emit a file for an empty proto, got %v", keys(out))
-	}
-	if _, ok := out["full/v1/full.pb.gw.ts"]; !ok {
-		t.Errorf("empty_files=skip must keep non-empty files, got %v", keys(out))
 	}
 }
 

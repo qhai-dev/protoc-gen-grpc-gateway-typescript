@@ -17,7 +17,6 @@ import (
 	"testing"
 
 	"google.golang.org/genproto/googleapis/api/annotations"
-	"google.golang.org/protobuf/compiler/protogen"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/types/descriptorpb"
@@ -176,16 +175,13 @@ func runPartitionCheck(path, body string, useProtoNames bool) []string {
 
 	cfg := config.Default()
 	var violations []string
-	plugin.Handle(req, cfg, func(p *protogen.Plugin) error {
-		if err := cfg.Validate(); err != nil {
-			return err
-		}
-		resolved, err := model.NewBuilder(cfg).Build(p)
+	plugin.Handle(req, cfg, func(req *pluginpb.CodeGeneratorRequest, cfg *config.Options) ([]*pluginpb.CodeGeneratorResponse_File, error) {
+		resolved, err := model.NewBuilder(cfg).Build(req)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		violations = checkPartition(resolved)
-		return nil
+		return nil, nil
 	})
 	return violations
 }

@@ -33,8 +33,8 @@ service BookstoreService {
     };
   }
 
-  // GetBook looks a book up by shelf/id, or by ISBN. The additional binding
-  // becomes getBookBinding2 and derives its own query parameters.
+  // GetBook looks a book up by shelf/id. The additional binding is ignored:
+  // one RPC maps to one generated client method using the primary rule.
   rpc GetBook(GetBookRequest) returns (GetBookResponse) {
     option (google.api.http) = {
       get: "/v1/shelves/{shelf}/books/{book_id}"

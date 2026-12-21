@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
+import { UserRole } from "@examples/apis";
 import type { User } from "@examples/apis";
 
 // An in-memory mock of the HTTP endpoints declared in user.proto. It runs as
@@ -9,7 +10,7 @@ const users: User[] = [
     id: "u-1",
     displayName: "Ada Lovelace",
     email: "ada@example.com",
-    role: "USER_ROLE_ADMIN",
+    role: UserRole.USER_ROLE_ADMIN,
     active: true,
     createdAt: "2024-01-01T00:00:00Z",
     labels: { team: "platform" },
@@ -18,7 +19,7 @@ const users: User[] = [
     id: "u-2",
     displayName: "Alan Turing",
     email: "alan@example.com",
-    role: "USER_ROLE_MEMBER",
+    role: UserRole.USER_ROLE_MEMBER,
     active: true,
     createdAt: "2024-02-01T00:00:00Z",
     labels: { team: "research" },

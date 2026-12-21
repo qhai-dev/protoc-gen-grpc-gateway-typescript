@@ -8,63 +8,11 @@ import (
 	"strings"
 )
 
-// EmptyFilesMode decides whether an empty proto still produces a file.
-type EmptyFilesMode string
-
-const (
-	EmptyFilesEmit EmptyFilesMode = "emit"
-	EmptyFilesSkip EmptyFilesMode = "skip"
-)
-
-// EnumStyleMode decides how enums are rendered.
-type EnumStyleMode string
-
-const (
-	EnumStyleUnion EnumStyleMode = "union"
-	EnumStyleConst EnumStyleMode = "const"
-	EnumStyleEnum  EnumStyleMode = "enum"
-)
-
-// OneofStyleMode decides how oneofs are rendered.
-type OneofStyleMode string
-
-const (
-	OneofStyleUnion OneofStyleMode = "union"
-	OneofStyleFlat  OneofStyleMode = "flat"
-)
-
-// AdditionalBindingsMode decides whether extra bindings become methods.
-type AdditionalBindingsMode string
-
-const (
-	AdditionalBindingsMethods AdditionalBindingsMode = "methods"
-	AdditionalBindingsIgnore  AdditionalBindingsMode = "ignore"
-)
-
-// StreamingMode decides how streaming RPCs are handled.
-type StreamingMode string
-
-const (
-	StreamingGenerate StreamingMode = "generate"
-	StreamingSkip     StreamingMode = "skip"
-	StreamingError    StreamingMode = "error"
-)
-
-// Options are all protoc plugin parameters, contract and rendering together.
+// Options are all protoc plugin parameters.
 type Options struct {
 	// Contract parameters: names and import specifiers of generated files.
 	ImportExtension string
 	UseProtoNames   bool
-	EmptyFiles      EmptyFilesMode
-	ModuleMap       map[string]string
-
-	// Rendering parameters: shape of the emitted TypeScript.
-	EnumStyle          EnumStyleMode
-	OneofStyle         OneofStyleMode
-	EmitComment        bool
-	AdditionalBindings AdditionalBindingsMode
-	StrictHTTP         bool
-	Streaming          StreamingMode
 
 	seen map[string]bool
 }
@@ -72,14 +20,7 @@ type Options struct {
 // Default returns the documented defaults.
 func Default() *Options {
 	return &Options{
-		EmptyFiles:         EmptyFilesEmit,
-		ModuleMap:          map[string]string{},
-		EnumStyle:          EnumStyleUnion,
-		OneofStyle:         OneofStyleUnion,
-		EmitComment:        true,
-		AdditionalBindings: AdditionalBindingsMethods,
-		Streaming:          StreamingGenerate,
-		seen:               map[string]bool{},
+		seen: map[string]bool{},
 	}
 }
 
@@ -103,12 +44,6 @@ func (o *Options) apply(parameter string) error {
 			continue
 		}
 		name, value, _ := strings.Cut(item, "=")
-		if len(name) > 1 && name[0] == 'M' {
-			if err := o.setModule(name[1:], value); err != nil {
-				return err
-			}
-			continue
-		}
 		if err := o.Set(name, value); err != nil {
 			return err
 		}
@@ -116,14 +51,14 @@ func (o *Options) apply(parameter string) error {
 	return nil
 }
 
-// Set applies one non-module parameter and rejects unknown names and repeated
+// Set applies one parameter and rejects unknown names and repeated
 // non-repeatable parameters.
 func (o *Options) Set(name, value string) error {
 	if o.seen == nil {
 		o.seen = map[string]bool{}
 	}
 	if o.seen[name] {
-		// protogen concatenates flags from buf.gen.yaml, so a repeated
+		// protoc and buf concatenate flags from buf.gen.yaml, so a repeated
 		// non-repeatable parameter is a configuration mistake worth reporting.
 		return fmt.Errorf("parameter %q given more than once", name)
 	}
@@ -137,28 +72,6 @@ func (o *Options) Set(name, value string) error {
 			return fmt.Errorf("use_proto_names: %w", err)
 		}
 		o.UseProtoNames = b
-	case "empty_files":
-		o.EmptyFiles = EmptyFilesMode(value)
-	case "enum_style":
-		o.EnumStyle = EnumStyleMode(value)
-	case "oneof_style":
-		o.OneofStyle = OneofStyleMode(value)
-	case "emit_comments":
-		b, err := parseBool(value)
-		if err != nil {
-			return fmt.Errorf("emit_comments: %w", err)
-		}
-		o.EmitComment = b
-	case "additional_bindings":
-		o.AdditionalBindings = AdditionalBindingsMode(value)
-	case "strict_http":
-		b, err := parseBool(value)
-		if err != nil {
-			return fmt.Errorf("strict_http: %w", err)
-		}
-		o.StrictHTTP = b
-	case "streaming":
-		o.Streaming = StreamingMode(value)
 	default:
 		return fmt.Errorf("unknown parameter %q", name)
 	}
@@ -166,51 +79,10 @@ func (o *Options) Set(name, value string) error {
 	return nil
 }
 
-// setModule records one M<proto>=<module> mapping. M is repeatable, so the same
-// proto may be mapped twice; the last value wins, matching protoc-gen-go.
-func (o *Options) setModule(protoPath, value string) error {
-	// protoc-gen-go allows "module;package-name"; a TypeScript module
-	// specifier has no package-name part, so it is dropped.
-	module, _, _ := strings.Cut(value, ";")
-	if module == "" {
-		return fmt.Errorf("M%s: module path must not be empty", protoPath)
-	}
-	if o.ModuleMap == nil {
-		o.ModuleMap = map[string]string{}
-	}
-	o.ModuleMap[protoPath] = module
-	return nil
-}
-
-// Validate rejects unsupported values and combinations.
+// Validate rejects unsupported values.
 func (o *Options) Validate() error {
 	if o.ImportExtension != "" && !strings.HasPrefix(o.ImportExtension, ".") {
 		return fmt.Errorf("import_extension %q must start with %q", o.ImportExtension, ".")
-	}
-	switch o.EmptyFiles {
-	case EmptyFilesEmit, EmptyFilesSkip:
-	default:
-		return fmt.Errorf("empty_files must be emit or skip, got %q", string(o.EmptyFiles))
-	}
-	switch o.EnumStyle {
-	case EnumStyleUnion, EnumStyleConst, EnumStyleEnum:
-	default:
-		return fmt.Errorf("enum_style must be union, const or enum, got %q", string(o.EnumStyle))
-	}
-	switch o.OneofStyle {
-	case OneofStyleUnion, OneofStyleFlat:
-	default:
-		return fmt.Errorf("oneof_style must be union or flat, got %q", string(o.OneofStyle))
-	}
-	switch o.AdditionalBindings {
-	case AdditionalBindingsMethods, AdditionalBindingsIgnore:
-	default:
-		return fmt.Errorf("additional_bindings must be methods or ignore, got %q", string(o.AdditionalBindings))
-	}
-	switch o.Streaming {
-	case StreamingGenerate, StreamingSkip, StreamingError:
-	default:
-		return fmt.Errorf("streaming must be generate, skip or error, got %q", string(o.Streaming))
 	}
 	return nil
 }
