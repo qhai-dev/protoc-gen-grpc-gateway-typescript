@@ -1,3 +1,7 @@
 # Build output: the plugin binary built in the README
 bin/
 node_modules/
+
+# Local Claude skills/fixtures and vendored reference projects
+.claude/
+third_party/
