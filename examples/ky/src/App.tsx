@@ -28,6 +28,7 @@ const actions: DemoAction[] = [
     run: () =>
       users.CreateUser({
         user: {
+          id: "u-2",
           displayName: "Grace Hopper",
           email: "grace@example.com",
           role: UserRole.USER_ROLE_MEMBER,

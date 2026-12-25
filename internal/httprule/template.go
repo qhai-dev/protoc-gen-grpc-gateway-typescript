@@ -13,7 +13,7 @@ import (
 // Template is a parsed HTTP path template such as /v1/users/{id} or
 // /v1/{name=shippers/*}:activate.
 type Template struct {
-	// Segments are the path segments in order.
+	// Segments are the path segments in order. The root template "/" has none.
 	Segments []Segment
 	// Verb is the trailing ":verb" suffix, without the colon.
 	Verb string
@@ -21,20 +21,41 @@ type Template struct {
 	Raw string
 }
 
-// Segment is either a literal path segment or a variable.
+// SegmentKind is the kind of a path template segment.
+type SegmentKind uint8
+
+const (
+	// LiteralSeg is a fixed path segment such as "users".
+	LiteralSeg SegmentKind = iota
+	// WildcardSeg is "*", matching exactly one URL segment.
+	WildcardSeg
+	// DeepWildcardSeg is "**", matching any number of URL segments.
+	DeepWildcardSeg
+	// VariableSeg binds a request field; Variable is set.
+	VariableSeg
+)
+
+// Segment is one element of a path template. Only LiteralSeg sets Literal and
+// only VariableSeg sets Variable.
 type Segment struct {
+	Kind     SegmentKind
 	Literal  string
 	Variable *Variable
 }
 
-// Variable is a field binding inside a path template.
+// Variable is a field binding inside a path template. Pattern is the
+// sub-template after "=", e.g. shippers/* for {name=shippers/*}; a bare {id}
+// has the canonical pattern "*".
 type Variable struct {
 	FieldPath FieldPath
-	// SubSegments is the sub-template after "=", e.g. ["shippers", "*"].
-	SubSegments []string
-	// MultiSeg reports whether the variable spans more than one URL segment, so
-	// its value must be encoded segment by segment rather than as one token.
-	MultiSeg bool
+	Pattern   []Segment
+}
+
+// IsSingleSegment reports whether the variable's pattern occupies exactly one
+// URL segment: a single "*" or literal. It is false for "**" and for any
+// multi-segment pattern.
+func (v *Variable) IsSingleSegment() bool {
+	return len(v.Pattern) == 1 && v.Pattern[0].Kind != DeepWildcardSeg
 }
 
 // FieldPath is a dotted proto field path, using proto field names.
@@ -78,147 +99,6 @@ func ParseFieldPath(s string) (FieldPath, error) {
 	return FieldPath(parts), nil
 }
 
-// ParseTemplate parses an HTTP path template.
-//
-// Grammar (google/api/http.proto): "/" Segments [ Verb ], where each segment is
-// a literal, a variable or "*", and the verb follows the last segment.
-func ParseTemplate(tmpl string) (*Template, error) {
-	if tmpl == "" {
-		return nil, fmt.Errorf("empty path template")
-	}
-	if !strings.HasPrefix(tmpl, "/") {
-		return nil, fmt.Errorf("path template %q must start with %q", tmpl, "/")
-	}
-	t := &Template{Raw: tmpl}
-
-	rawSegments, err := splitSegments(tmpl[1:])
-	if err != nil {
-		return nil, err
-	}
-	// "/" names the root: one empty segment, which renders as "/" again.
-	if len(rawSegments) == 1 && rawSegments[0] == "" {
-		return &Template{Raw: tmpl}, nil
-	}
-
-	// The verb lives at the very end, outside any braces.
-	last := len(rawSegments) - 1
-	seg, verb, err := splitVerb(rawSegments[last])
-	if err != nil {
-		return nil, err
-	}
-	t.Verb = verb
-	rawSegments[last] = seg
-
-	for _, raw := range rawSegments {
-		if strings.HasPrefix(raw, "{") {
-			v, err := parseVariable(raw)
-			if err != nil {
-				return nil, err
-			}
-			t.Segments = append(t.Segments, Segment{Variable: v})
-			continue
-		}
-		t.Segments = append(t.Segments, Segment{Literal: raw})
-	}
-
-	if err := t.validate(); err != nil {
-		return nil, err
-	}
-	return t, nil
-}
-
-// splitSegments splits on "/" while respecting braces, so a sub-template such as
-// {name=shippers/*} stays one segment.
-func splitSegments(s string) ([]string, error) {
-	var (
-		segments []string
-		current  strings.Builder
-		depth    int
-	)
-	for _, r := range s {
-		switch r {
-		case '{':
-			depth++
-			current.WriteRune(r)
-		case '}':
-			depth--
-			if depth < 0 {
-				return nil, fmt.Errorf("unbalanced %q in template %q", "}", s)
-			}
-			current.WriteRune(r)
-		case '/':
-			if depth > 0 {
-				current.WriteRune(r)
-				continue
-			}
-			segments = append(segments, current.String())
-			current.Reset()
-		default:
-			current.WriteRune(r)
-		}
-	}
-	if depth != 0 {
-		return nil, fmt.Errorf("unbalanced %q in template %q", "{", s)
-	}
-	segments = append(segments, current.String())
-	return segments, nil
-}
-
-// splitVerb separates a trailing ":verb" from the final segment.
-func splitVerb(segment string) (string, string, error) {
-	depth := 0
-	for i, r := range segment {
-		switch r {
-		case '{':
-			depth++
-		case '}':
-			depth--
-		case ':':
-			if depth == 0 {
-				verb := segment[i+1:]
-				if verb == "" {
-					return "", "", fmt.Errorf("empty verb in segment %q", segment)
-				}
-				return segment[:i], verb, nil
-			}
-		}
-	}
-	return segment, "", nil
-}
-
-func parseVariable(raw string) (*Variable, error) {
-	inner, ok := strings.CutPrefix(raw, "{")
-	if !ok {
-		return nil, fmt.Errorf("malformed variable %q: missing %q", raw, "{")
-	}
-	inner, ok = strings.CutSuffix(inner, "}")
-	if !ok {
-		return nil, fmt.Errorf("malformed variable %q: missing %q", raw, "}")
-	}
-
-	fieldPart, sub, _ := strings.Cut(inner, "=")
-
-	path, err := ParseFieldPath(fieldPart)
-	if err != nil {
-		return nil, err
-	}
-	if path.Empty() {
-		return nil, fmt.Errorf("malformed variable %q: empty field path", raw)
-	}
-
-	v := &Variable{FieldPath: path}
-	if sub != "" {
-		v.SubSegments = strings.Split(sub, "/")
-		if slices.Contains(v.SubSegments, "") {
-			return nil, fmt.Errorf("malformed variable %q: empty sub-segment", raw)
-		}
-		if len(v.SubSegments) > 1 || slices.Contains(v.SubSegments, "**") {
-			v.MultiSeg = true
-		}
-	}
-	return v, nil
-}
-
 // Validate rejects templates the gateway itself would reject, including after
 // field paths have been canonicalized to proto names.
 func (t *Template) Validate() error { return t.validate() }
@@ -246,7 +126,7 @@ func (t *Template) validate() error {
 func (t *Template) Variables() []*Variable {
 	var out []*Variable
 	for _, s := range t.Segments {
-		if s.Variable != nil {
+		if s.Kind == VariableSeg && s.Variable != nil {
 			out = append(out, s.Variable)
 		}
 	}

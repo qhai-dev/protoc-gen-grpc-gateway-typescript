@@ -33,7 +33,7 @@ export async function GetUser(
 ): Promise<User> {
   return send<User>({
     ...options,
-    url: `/v1/users/${encodeURIComponent(String(request.id))}`,
+    url: `/v1/users/${request.id}`,
     method: "GET",
   });
 }
@@ -163,8 +163,7 @@ const users = {
 2. 枚举 / 消息类型
 3. 按需出现的 `JsonValue`
 4. 固定的 `HttpRequestOptions` / `HttpCallOptions` / `HttpRequest`
-5. 按需出现的 `encodePathSegments`
-6. 每个有生成方法的 service：先输出 service 注释（及跳过注释），然后为每个 binding
+5. 每个有生成方法的 service：先输出 service 注释（及跳过注释），然后为每个 binding
    输出一个顶层 `export async function`
 
 没有生成方法的 service 只留下注释和跳过原因，不生成函数。
@@ -182,15 +181,14 @@ const users = {
 
 - 每个 RPC binding 是一个独立的顶层 `export async function`。
 - 现代 bundler（Rollup/Vite、esbuild、webpack）可以静态判断未使用的顶层导出函数并删除。
-- 如果只 import `GetUser`，未使用的 `ListUsers`、`CreateUser`、`UpdateUser` 会被删除；
-  只被这些未使用函数引用的 `encodePathSegments` 常量也会随之删除。
+- 如果只 import `GetUser`，未使用的 `ListUsers`、`CreateUser`、`UpdateUser` 会被删除。
 - 注意：
   - 需要 ESM 静态导入；如果应用用动态属性访问或整体 `import * as api` 后再动态调用，
     bundler 无法裁剪。
   - 发布为包时建议在 `package.json` 标记 `"sideEffects": false`，确保跨包 re-export
     场景也能被 webpack 等正确裁剪。
   - `HttpRequest` / `HttpCallOptions` 等是纯类型，运行时无体积。
-  - `JsonValue` 是类型别名，运行时无体积；`encodePathSegments` 是唯一可能出现的运行时 helper。
+  - `JsonValue` 是类型别名，运行时无体积。
 
 ## 6. 优点
 

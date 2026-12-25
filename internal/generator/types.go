@@ -140,10 +140,11 @@ type enumValueView struct {
 }
 
 type fieldView struct {
-	Comment string
-	Name    string
-	Type    string
-	Depth   int
+	Comment  string
+	Name     string
+	Type     string
+	Depth    int
+	Optional bool
 }
 
 type oneofGroupView struct {
@@ -214,9 +215,10 @@ func (b *typesBuilder) message(v *declView, m *model.Message) {
 			v.Oneof = "intersection"
 			for _, f := range plain {
 				v.Plain = append(v.Plain, fieldView{
-					Name:  f.Name,
-					Type:  b.fieldType(f),
-					Depth: v.Depth + 1,
+					Name:     f.Name,
+					Type:     b.fieldType(f),
+					Depth:    v.Depth + 1,
+					Optional: !f.Required,
 				})
 			}
 			for _, o := range groups {
@@ -233,10 +235,11 @@ func (b *typesBuilder) message(v *declView, m *model.Message) {
 	}
 	for _, f := range plan.RenderedFields(m) {
 		v.Fields = append(v.Fields, fieldView{
-			Comment: f.Comment,
-			Name:    f.Name,
-			Type:    b.fieldType(f),
-			Depth:   v.Depth + 1,
+			Comment:  f.Comment,
+			Name:     f.Name,
+			Type:     b.fieldType(f),
+			Depth:    v.Depth + 1,
+			Optional: !f.Required,
 		})
 	}
 }
@@ -270,7 +273,7 @@ func (b *typesBuilder) arm(plain, members, set []*model.Field, depth int, termin
 			Name:     f.Name,
 			Type:     b.fieldType(f),
 			Depth:    depth + 1,
-			Optional: true,
+			Optional: !f.Required,
 		})
 	}
 	for _, f := range set {

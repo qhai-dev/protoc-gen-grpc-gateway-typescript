@@ -68,9 +68,9 @@ type BindingSegment struct {
 type PathVariable struct {
 	FieldPath httprule.FieldPath
 	Access    *Access
-	// MultiSeg reports whether the value spans several URL segments, in which
-	// case it must be encoded segment by segment.
-	MultiSeg bool
+	// Required reports whether every field in Access is emitted as a required
+	// TypeScript property, so rendering can use direct property access.
+	Required bool
 	// Literal is the fixed text of a variable whose sub-template has no wildcard,
 	// e.g. {name=shippers}. Empty for an ordinary variable, whose value comes from
 	// the request.

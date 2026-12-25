@@ -61,7 +61,7 @@ func TestNestedDeclarationShadowingTopLevelNameFails(t *testing.T) {
 		ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 	}
 
-	resp := runRequest(t, req, "", nil)
+	resp := runRequest(t, req, "")
 	got := resp.GetError()
 	if !strings.Contains(got, `nested declaration "Inner" shadows a top-level declaration`) {
 		t.Fatalf("expected a namespace shadowing error, got %q", got)

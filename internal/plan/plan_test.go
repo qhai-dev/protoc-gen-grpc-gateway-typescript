@@ -7,7 +7,6 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/codegen"
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/httprule"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/model"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/plan"
@@ -30,7 +29,6 @@ func TestBuildCollectsImportsHelpersAndReservedNames(t *testing.T) {
 	pathVar := &model.PathVariable{
 		FieldPath: httprule.FieldPath{"name"},
 		Access:    &model.Access{Hops: []string{"name"}},
-		MultiSeg:  true,
 	}
 	a.Messages = []*model.Message{req, resp}
 	a.Services = []*model.Service{{
@@ -53,7 +51,7 @@ func TestBuildCollectsImportsHelpersAndReservedNames(t *testing.T) {
 		}},
 	}}
 
-	got, err := plan.Build(&model.Model{Files: []*model.File{a, remote}}, config.Default())
+	got, err := plan.Build(&model.Model{Files: []*model.File{a, remote}})
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
@@ -76,8 +74,8 @@ func TestBuildCollectsImportsHelpersAndReservedNames(t *testing.T) {
 		t.Fatalf("Imports = %+v, want one remote import", fp.Imports)
 	}
 	imp := fp.Imports[0]
-	if imp.Module != "../../b/v1/b.pb.gw" || imp.Alias != "b" {
-		t.Errorf("import = %+v, want module ../../b/v1/b.pb.gw alias b", imp)
+	if imp.Module != "../../b/v1/b.pb.gw.ts" || imp.Alias != "b" {
+		t.Errorf("import = %+v, want module ../../b/v1/b.pb.gw.ts alias b", imp)
 	}
 	if alias, ok := fp.AliasFor("b/v1/b.proto"); !ok || alias != "b" {
 		t.Errorf("AliasFor(remote) = %q, %v", alias, ok)
@@ -89,7 +87,6 @@ func TestBuildCollectsImportsHelpersAndReservedNames(t *testing.T) {
 	wantHelpers := []codegen.HelperKind{
 		codegen.HelperJSONValue,
 		codegen.HelperTransportContract,
-		codegen.HelperEncodePathSegments,
 	}
 	if len(fp.Helpers) != len(wantHelpers) {
 		t.Fatalf("Helpers = %v, want %v", fp.Helpers, wantHelpers)
@@ -132,7 +129,7 @@ func TestBuildRejectsUnresolvedTypes(t *testing.T) {
 					Fields:   []*model.Field{{Name: "x", ProtoName: "x", Type: tc.typ}},
 				}},
 			}}}
-			_, err := plan.Build(m, config.Default())
+			_, err := plan.Build(m)
 			if err == nil {
 				t.Fatal("expected an error")
 			}

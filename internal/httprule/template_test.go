@@ -1,6 +1,9 @@
 package httprule
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestParseTemplateSimple(t *testing.T) {
 	tmpl, err := ParseTemplate("/v1/users/{id}")
@@ -10,110 +13,126 @@ func TestParseTemplateSimple(t *testing.T) {
 	if len(tmpl.Segments) != 3 {
 		t.Fatalf("segments = %d, want 3", len(tmpl.Segments))
 	}
-	if tmpl.Segments[0].Literal != "v1" || tmpl.Segments[1].Literal != "users" {
-		t.Errorf("literals = %q, %q", tmpl.Segments[0].Literal, tmpl.Segments[1].Literal)
+	if tmpl.Segments[0].Kind != LiteralSeg || tmpl.Segments[0].Literal != "v1" ||
+		tmpl.Segments[1].Kind != LiteralSeg || tmpl.Segments[1].Literal != "users" {
+		t.Errorf("first two segments = %+v", tmpl.Segments[:2])
 	}
 	v := tmpl.Segments[2].Variable
-	if v == nil {
-		t.Fatal("expected a variable segment")
+	if tmpl.Segments[2].Kind != VariableSeg || v == nil {
+		t.Fatalf("last segment should be a variable, got %+v", tmpl.Segments[2])
 	}
 	if got := v.FieldPath.String(); got != "id" {
 		t.Errorf("field path = %q", got)
 	}
-	if v.MultiSeg {
-		t.Error("a bare {id} must be single-segment")
+	// "{id}" is canonicalized to the pattern "*".
+	if len(v.Pattern) != 1 || v.Pattern[0].Kind != WildcardSeg || !v.IsSingleSegment() {
+		t.Errorf("bare {id} pattern = %+v, want single wildcard", v.Pattern)
 	}
 }
 
-func TestParseTemplateMultiSegment(t *testing.T) {
-	// The value of {name=shippers/*} contains a slash, so it must be encoded
-	// segment by segment rather than as one token.
-	tmpl, err := ParseTemplate("/v1/{name=shippers/*}")
+func TestParseTemplateSubTemplates(t *testing.T) {
+	tmpl, err := ParseTemplate("/v1/{name=shippers/*}/{path=**}:activate")
 	if err != nil {
 		t.Fatalf("ParseTemplate: %v", err)
 	}
 	vars := tmpl.Variables()
-	if len(vars) != 1 {
-		t.Fatalf("variables = %d, want 1", len(vars))
+	if len(vars) != 2 {
+		t.Fatalf("variables = %d, want 2", len(vars))
 	}
-	if !vars[0].MultiSeg {
-		t.Error("expected MultiSeg for a sub-template containing a slash")
+	want0 := []Segment{{Kind: LiteralSeg, Literal: "shippers"}, {Kind: WildcardSeg}}
+	if !slices.Equal(vars[0].Pattern, want0) {
+		t.Errorf("vars[0].Pattern = %+v, want %+v", vars[0].Pattern, want0)
 	}
-	if got := vars[0].FieldPath.String(); got != "name" {
-		t.Errorf("field path = %q", got)
+	if vars[0].IsSingleSegment() {
+		t.Error("shippers/* spans multiple segments")
 	}
-}
-
-func TestParseTemplateDoubleStar(t *testing.T) {
-	tmpl, err := ParseTemplate("/v1/{path=**}")
-	if err != nil {
-		t.Fatalf("ParseTemplate: %v", err)
+	want1 := []Segment{{Kind: DeepWildcardSeg}}
+	if !slices.Equal(vars[1].Pattern, want1) {
+		t.Errorf("vars[1].Pattern = %+v, want %+v", vars[1].Pattern, want1)
 	}
-	if !tmpl.Variables()[0].MultiSeg {
-		t.Error("** must be multi-segment")
+	if vars[1].IsSingleSegment() {
+		t.Error("** must not be single-segment")
 	}
 }
 
-func TestParseTemplateVerb(t *testing.T) {
-	// The verb sits outside the braces and must survive parsing.
-	tmpl, err := ParseTemplate("/v1/users/{id}:activate")
-	if err != nil {
-		t.Fatalf("ParseTemplate: %v", err)
+// TestParseTemplateOfficialCompatibility mirrors grpc-gateway's SplitTemplate
+// acceptance cases (internal/httprule/parse_test.go) so client URLs agree with
+// the routes the gateway actually registers.
+func TestParseTemplateOfficialCompatibility(t *testing.T) {
+	cases := []struct {
+		in     string
+		lits   []string // literal text per segment, empty for variables/wildcards
+		fields []string // field path per variable, "" otherwise
+		verb   string
+	}{
+		{
+			in: "/",
+		},
+		{
+			in:   "/:verb",
+			verb: "verb",
+		},
+		{
+			in:   "/v1/a:b:verb",
+			lits: []string{"v1", "a:b"},
+			verb: "verb",
+		},
+		{
+			// Verbs may themselves contain colons.
+			in:     "/v1/{name}:b:c",
+			lits:   []string{"v1", ""},
+			fields: []string{"", "name"},
+			verb:   "b:c",
+		},
+		{
+			in:     "/v1/{name}:bla:baa",
+			lits:   []string{"v1", ""},
+			fields: []string{"", "name"},
+			verb:   "bla:baa",
+		},
+		{
+			in:   "/v1/*/**",
+			lits: []string{"v1", "", ""},
+		},
+		{
+			in:     "/v1/{name}/{parent.name=projects/*/topics/**}:verb:with:colons",
+			lits:   []string{"v1", "", ""},
+			fields: []string{"", "name", "parent.name"},
+			verb:   "verb:with:colons",
+		},
 	}
-	if tmpl.Verb != "activate" {
-		t.Errorf("verb = %q, want activate", tmpl.Verb)
-	}
-	if len(tmpl.Segments) != 3 {
-		t.Fatalf("segments = %d", len(tmpl.Segments))
-	}
-	if v := tmpl.Segments[2].Variable; v == nil || v.FieldPath.String() != "id" {
-		t.Errorf("last segment should be the {id} variable, got %+v", tmpl.Segments[2])
-	}
-}
 
-func TestParseTemplateVerbWithSubTemplate(t *testing.T) {
-	tmpl, err := ParseTemplate("/v1/{name=shippers/*}:activate")
-	if err != nil {
-		t.Fatalf("ParseTemplate: %v", err)
-	}
-	if tmpl.Verb != "activate" {
-		t.Errorf("verb = %q", tmpl.Verb)
-	}
-	vars := tmpl.Variables()
-	if len(vars) != 1 || vars[0].FieldPath.String() != "name" || !vars[0].MultiSeg {
-		t.Errorf("variables = %+v", vars)
-	}
-}
-
-func TestParseTemplateCustomVerb(t *testing.T) {
-	// A custom verb may itself contain a colon-free word with dots and dashes.
-	tmpl, err := ParseTemplate("/v1/users/{id}:batch-get")
-	if err != nil {
-		t.Fatalf("ParseTemplate: %v", err)
-	}
-	if tmpl.Verb != "batch-get" {
-		t.Errorf("verb = %q", tmpl.Verb)
-	}
-}
-
-func TestParseTemplateNestedField(t *testing.T) {
-	tmpl, err := ParseTemplate("/v1/users/{user.id}")
-	if err != nil {
-		t.Fatalf("ParseTemplate: %v", err)
-	}
-	vars := tmpl.Variables()
-	if len(vars) != 1 || vars[0].FieldPath.String() != "user.id" {
-		t.Errorf("variables = %+v", vars)
-	}
-}
-
-func TestParseTemplateRoot(t *testing.T) {
-	tmpl, err := ParseTemplate("/")
-	if err != nil {
-		t.Fatalf("ParseTemplate(/): %v", err)
-	}
-	if len(tmpl.Segments) != 0 {
-		t.Errorf("segments = %d, want 0", len(tmpl.Segments))
+	for _, tc := range cases {
+		t.Run(tc.in, func(t *testing.T) {
+			tmpl, err := ParseTemplate(tc.in)
+			if err != nil {
+				t.Fatalf("ParseTemplate(%q) error: %v", tc.in, err)
+			}
+			if tmpl.Verb != tc.verb {
+				t.Errorf("verb = %q, want %q", tmpl.Verb, tc.verb)
+			}
+			if len(tmpl.Segments) != len(tc.lits) {
+				t.Fatalf("segments = %d, want %d (%+v)", len(tmpl.Segments), len(tc.lits), tmpl.Segments)
+			}
+			for i, seg := range tmpl.Segments {
+				field := ""
+				if i < len(tc.fields) {
+					field = tc.fields[i]
+				}
+				if field != "" {
+					if seg.Kind != VariableSeg || seg.Variable == nil || seg.Variable.FieldPath.String() != field {
+						t.Errorf("segment %d = %+v, want variable %q", i, seg, field)
+					}
+					continue
+				}
+				if seg.Kind == VariableSeg || seg.Variable != nil {
+					t.Errorf("segment %d = %+v, want non-variable", i, seg)
+				}
+				if seg.Literal != tc.lits[i] {
+					t.Errorf("segment %d literal = %q, want %q", i, seg.Literal, tc.lits[i])
+				}
+			}
+		})
 	}
 }
 
@@ -121,11 +140,32 @@ func TestParseTemplateErrors(t *testing.T) {
 	for _, in := range []string{
 		"",          // empty
 		"v1/users",  // no leading slash
+		"/v1/",      // trailing slash after literal
+		"/v1/:verb", // empty path before verb
 		"/v1/{id",   // unbalanced brace
 		"/v1/id}",   // unbalanced brace
 		"/v1/{}",    // empty field path
 		"/v1/{id}:", // empty verb
-		"/v1/{a=}x", // empty sub-segment
+		"/v1/{a=}x", // empty sub-template
+		"/v1/{a=}",  // empty sub-template at end
+
+		// Identifiers must follow proto syntax.
+		"/v1/{1abc}",
+		"/v1/{a.b-c}",
+		"/v1/{a..b}",
+
+		// Variables must not nest inside variables.
+		"/v1/{a=shippers/{b}}",
+		"/v1/{a={b}}",
+
+		// Literals and verbs must consist of RFC 3986 pchar characters.
+		"/v1/a b",
+		"/v1/中文",
+		"/v1/%ZZ",
+		"/v1/%A",
+		`/v1/a\b`,
+		"/v1/`id`",
+		"/v1/{id}:ver b",
 	} {
 		if _, err := ParseTemplate(in); err == nil {
 			t.Errorf("ParseTemplate(%q) succeeded, want an error", in)

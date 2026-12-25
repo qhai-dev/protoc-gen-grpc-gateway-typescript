@@ -44,7 +44,7 @@ func proto3File(name, pkg string) *descriptorpb.FileDescriptorProto {
 func generateFromRequest(t *testing.T, req *pluginpb.CodeGeneratorRequest, parameter string) map[string]string {
 	t.Helper()
 
-	resp := runRequest(t, req, parameter, nil)
+	resp := runRequest(t, req, parameter)
 	if got := resp.GetError(); got != "" {
 		t.Fatalf("generation failed: %s", got)
 	}

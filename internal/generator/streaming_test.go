@@ -33,7 +33,7 @@ func TestServerStreamingIsGenerated(t *testing.T) {
 		"duplexStream<TIn, TOut>(options: HttpRequestOptions): DuplexStream<TIn, TOut>;",
 		"WatchThings(request: Req, options?: HttpCallOptions): ServerStream<Res> {",
 		"return this.send.serverStream<Res>({",
-		"url: `/v1/things/${encodeURIComponent(String(request.id))}`",
+		"url: `/v1/things/${request.id}`",
 	} {
 		if !strings.Contains(client, want) {
 			t.Errorf("client is missing %q\n%s", want, client)
@@ -178,7 +178,7 @@ func TestUnaryAndStreamingMethodsCoexist(t *testing.T) {
 	client := out["api/v1/thing.pb.gw.ts"]
 	for _, want := range []string{
 		"async GetThing(request: Req, options?: HttpCallOptions): Promise<Res> {",
-		"url: `/v1/things/${encodeURIComponent(String(request.id))}`",
+		"url: `/v1/things/${request.id}`",
 		"WatchThings(request: Req, options?: HttpCallOptions): ServerStream<Res> {",
 		"return this.send.serverStream<Res>({",
 	} {

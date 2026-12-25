@@ -9,7 +9,6 @@ import (
 	"google.golang.org/protobuf/types/pluginpb"
 
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/codegen"
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/model"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/plan"
 )
@@ -26,18 +25,18 @@ const pluginName = "protoc-gen-grpc-gateway-typescript"
 // client-only streaming is always skipped because grpc-gateway exposes no HTTP
 // route for it. A requested proto with no declarations still produces a
 // header-only file so build systems can declare outputs ahead of time.
-func GenerateAll(req *pluginpb.CodeGeneratorRequest, cfg *config.Options) ([]*pluginpb.CodeGeneratorResponse_File, error) {
-	resolved, err := model.NewBuilder(cfg).Build(req)
+func GenerateAll(req *pluginpb.CodeGeneratorRequest) ([]*pluginpb.CodeGeneratorResponse_File, error) {
+	resolved, err := model.NewBuilder().Build(req)
 	if err != nil {
 		return nil, err
 	}
-	plans, err := plan.Build(resolved, cfg)
+	plans, err := plan.Build(resolved)
 	if err != nil {
 		return nil, err
 	}
 
 	types := NewTypesGenerator()
-	client := NewClient(cfg)
+	client := NewClient()
 
 	emitted := map[string]bool{}
 	var out []*pluginpb.CodeGeneratorResponse_File

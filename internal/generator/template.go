@@ -36,14 +36,14 @@ const typesTemplateText = `{{define "decl" -}}
 {{else if eq .Kind "message"}}{{if .Empty}}{{indent .Depth}}export type {{.Name}} = Record<string, never>;
 {{else if eq .Oneof "plain"}}{{indent .Depth}}export type {{.Name}} = {
 {{range .Fields}}{{with jsdoc .Comment .Depth}}{{.}}
-{{end}}{{indent .Depth}}{{property .Name}}?: {{.Type}};
+{{end}}{{indent .Depth}}{{property .Name}}{{if .Optional}}?{{end}}: {{.Type}};
 {{end}}{{indent .Depth}}};
 {{else if eq .Oneof "single"}}{{indent .Depth}}export type {{.Name}} =
 {{range .Groups}}{{range .Arms}}{{indent .Depth}}| {
 {{range .Fields}}{{indent .Depth}}{{property .Name}}{{if .Never}}?: never;{{else if .Optional}}?: {{.Type}};{{else}}: {{.Type}};{{end}}
 {{end}}{{indent .Depth}}}{{.Terminator}}
 {{end}}{{end}}{{else if eq .Oneof "intersection"}}{{if .Plain}}{{indent .Depth}}export type {{.Name}} = {
-{{range .Plain}}{{indent .Depth}}{{property .Name}}?: {{.Type}};
+{{range .Plain}}{{indent .Depth}}{{property .Name}}{{if .Optional}}?{{end}}: {{.Type}};
 {{end}}{{else}}{{indent .Depth}}export type {{.Name}} = (
 {{end}}{{range $gi, $g := .Groups}}{{if $gi}}{{indent $.Depth}}) & (
 {{else if $.Plain}}{{indent $.Depth}}} & (

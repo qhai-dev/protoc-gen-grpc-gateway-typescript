@@ -425,13 +425,13 @@
         <title id="flow-title">生成流水线：proto 语义模型 → 渲染计划 → 纯 TypeScript 渲染</title>
         <desc id="flow-desc">
           自上而下：protoc 或 buf 发送 CodeGeneratorRequest；
-          internal/plugin 解析参数并把 CodeGeneratorRequest 交给生成回调；
+          main 收发协议数据，internal/plugin 校验参数并组装响应；
           internal/model 读取 descriptor，调用 internal/httprule 和 internal/wkt，产出规范字段身份的模型；
           internal/plan 计算每个文件的 imports、helpers、保留名、query 编码和解析后的路径段；
           internal/generator 依据模型与计划构建模板数据，用内嵌模板与辅助函数渲染类型和客户端文本；
           internal/codegen 提供 TypeScript 语法、固定 helper、传输契约和文件写入器；
           internal/plugin 组装 CodeGeneratorResponse，protoc 写出 .pb.gw.ts。
-          internal/config 是所有参数的唯一所有者，internal/naming 提供路径、名字和 import 规格。
+          internal/naming 提供路径、名字和 import 规格。
         </desc>
 
         <defs>
@@ -441,14 +441,7 @@
           </marker>
         </defs>
 
-        <!-- 左侧：config / naming -->
-        <rect class="flow-side" x="20" y="116" width="200" height="360" rx="14"></rect>
-        <text class="flow-title flow-mono" x="40" y="148" font-size="15">internal/config</text>
-        <text class="flow-sub" x="40" y="178">Options · Set · Validate</text>
-        <text class="flow-sub" x="40" y="200">所有参数唯一所有者</text>
-        <text class="flow-sub" x="40" y="222">被 plugin / model /</text>
-        <text class="flow-sub" x="40" y="244">plan / generator 共用</text>
-
+        <!-- 左侧：naming -->
         <rect class="flow-side" x="20" y="500" width="200" height="220" rx="14"></rect>
         <text class="flow-title flow-mono" x="40" y="532" font-size="15">internal/naming</text>
         <text class="flow-sub" x="40" y="562">输出路径 · 类型/字段名</text>
@@ -456,8 +449,6 @@
         <text class="flow-sub" x="40" y="606">文件头 · 跳过规则</text>
         <text class="flow-sub" x="40" y="628">纯字符串规则，不读 descriptor</text>
 
-        <line class="flow-line-dashed" x1="220" y1="160" x2="270" y2="160"
-              marker-end="url(#arrow)"></line>
         <line class="flow-line-dashed" x1="220" y1="292" x2="270" y2="292"
               marker-end="url(#arrow)"></line>
         <line class="flow-line-dashed" x1="220" y1="440" x2="270" y2="440"
@@ -477,8 +468,8 @@
 
         <rect class="flow-stage" x="270" y="116" width="360" height="88" rx="12"></rect>
         <text class="flow-title flow-mono" x="450" y="144" text-anchor="middle">internal/plugin</text>
-        <text class="flow-sub" x="450" y="166" text-anchor="middle">Run → Handle · GenerateFunc</text>
-        <text class="flow-sub" x="450" y="186" text-anchor="middle">config.Options · 响应</text>
+        <text class="flow-sub" x="450" y="166" text-anchor="middle">Generator</text>
+        <text class="flow-sub" x="450" y="186" text-anchor="middle">参数校验 · 响应</text>
 
         <line class="flow-line" x1="450" y1="204" x2="450" y2="232"
               marker-end="url(#arrow)"></line>
@@ -567,35 +558,12 @@
 </section>
 
 <section id="packages">
-  <h2>九个包的职责</h2>
+  <h2>八个包的职责</h2>
   <p>
-    每个包只做一段转换。判断一个改动该落在哪，先问“它处理的是参数、协议、命名、WKT、HTTP 规则、模型、计划、文本格式，还是渲染”。
+    每个包只做一段转换。判断一个改动该落在哪，先问“它处理的是协议、命名、WKT、HTTP 规则、模型、计划、文本格式，还是渲染”。
   </p>
 
   <div class="grid">
-
-    <article class="card pkg">
-      <header>
-        <h3>internal/config</h3>
-        <span class="tag">参数唯一所有者</span>
-      </header>
-      <p>
-        所有 protoc 参数的唯一所有者。import 扩展名和 <code>use_proto_names</code>
-        都在同一个 <code>Options</code> 上，<code>Parse</code> 在插件边界
-        一次性解析参数，<code>Set</code> 负责重复/未知参数报错，
-        <code>Validate</code> 负责取值校验。
-      </p>
-      <div class="table-wrap" style="margin-top:12px">
-        <table>
-          <tbody>
-            <tr><td><code>options.go</code></td><td><code>Options</code>、<code>Default</code>、<code>Parse</code>、<code>Set</code>、<code>Validate</code>；import 扩展名、<code>use_proto_names</code> 等全部字段。</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="io"><strong>输入</strong> 参数名/值字符串<br>
-        <strong>输出</strong> 校验通过的 <code>*config.Options</code><br>
-        <strong>不负责</strong> 不读 descriptor，不拼文本，不决定输出路径。</p>
-    </article>
 
     <article class="card pkg">
       <header>
@@ -603,17 +571,17 @@
         <span class="tag">协议边界</span>
       </header>
       <p>
-        唯一接触 stdin / stdout 的包。它直接读取 <code>CodeGeneratorRequest</code>，把请求交给生成回调，
-        再把回调返回的文件包成响应，并区分“用户错误”和“管道错误”。
+        协议适配包。<code>Generator</code> 接收 <code>CodeGeneratorRequest</code>，校验参数后调用
+        <code>generator.GenerateAll</code>，把生成的文件包成响应；stdin / stdout 的读写由 <code>main</code> 负责。
       </p>
       <div class="table-wrap" style="margin-top:12px">
         <table>
           <tbody>
-            <tr><td><code>run.go</code></td><td><code>Run</code> / <code>Handle</code>：读请求、声明 editions 特性、调用生成回调、组装响应。</td></tr>
+            <tr><td><code>run.go</code></td><td><code>Generator</code>：校验参数、声明 editions 特性、调用 <code>generator.GenerateAll</code>、组装响应。</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="io"><strong>输入</strong> <code>CodeGeneratorRequest</code> + <code>*config.Options</code><br>
+      <p class="io"><strong>输入</strong> <code>CodeGeneratorRequest</code><br>
         <strong>输出</strong> <code>CodeGeneratorResponse</code>，或管道失败时非零退出<br>
         <strong>不负责</strong> 不读字段语义，不渲染 TS，不决定文件后缀。</p>
     </article>
@@ -637,7 +605,7 @@
           </tbody>
         </table>
       </div>
-      <p class="io"><strong>输入</strong> <code>*config.Options</code> + proto 路径 / 名字<br>
+      <p class="io"><strong>输入</strong> proto 路径 / 名字<br>
         <strong>输出</strong> 路径、模块说明符、别名基名、名字等纯字符串<br>
         <strong>不负责</strong> 不读 descriptor，不写文件。</p>
     </article>
@@ -675,7 +643,7 @@
       <div class="table-wrap" style="margin-top:12px">
         <table>
           <tbody>
-            <tr><td><code>template.go</code></td><td>路径模板：<code>{id}</code>、<code>{name=shippers/*}</code>、<code>:verb</code>、多段变量。</td></tr>
+            <tr><td><code>template.go</code> / <code>parse.go</code></td><td>路径模板 AST 与解析器：按 <code>google/api/http.proto</code> 文法分词和递归下降解析，支持 <code>{id}</code>、<code>{name=shippers/*}</code>、<code>:verb</code>、多段变量与裸通配符；接受与拒绝行为与 grpc-gateway 一致。</td></tr>
             <tr><td><code>binding.go</code></td><td><code>Rules</code>：解析主规则（GET/POST/custom），忽略 <code>additional_bindings</code>。</td></tr>
             <tr><td><code>query.go</code></td><td><code>QueryLeaves</code>：按 gateway 的 <code>PopulateQueryParameters</code> 收集可表达的叶子字段。</td></tr>
             <tr><td><code>paths.go</code></td><td><code>BoundPaths</code>：路径变量绑定的字段，用于从 query 中排除。</td></tr>
@@ -709,7 +677,7 @@
           </tbody>
         </table>
       </div>
-      <p class="io"><strong>输入</strong> <code>*pluginpb.CodeGeneratorRequest</code> + <code>*config.Options</code><br>
+      <p class="io"><strong>输入</strong> <code>*pluginpb.CodeGeneratorRequest</code><br>
         <strong>输出</strong> <code>*model.Model</code><br>
         <strong>不负责</strong> 不拼 TS 文本，不决定 import/helper，不决定缩进或顺序。</p>
     </article>
@@ -732,7 +700,7 @@
           </tbody>
         </table>
       </div>
-      <p class="io"><strong>输入</strong> <code>*model.Model</code> + <code>*config.Options</code><br>
+      <p class="io"><strong>输入</strong> <code>*model.Model</code><br>
         <strong>输出</strong> <code>*plan.Plan</code>（每个输出文件一个 <code>*plan.FilePlan</code>）<br>
         <strong>不负责</strong> 不读 descriptor，不写 TypeScript 文本，不拼行。</p>
     </article>
@@ -759,7 +727,7 @@
           </tbody>
         </table>
       </div>
-      <p class="io"><strong>输入</strong> <code>*plan.FilePlan</code> + <code>*model.Model</code> + <code>*config.Options</code><br>
+      <p class="io"><strong>输入</strong> <code>*plan.FilePlan</code> + <code>*model.Model</code><br>
         <strong>输出</strong> 每个 proto 的 <code>.pb.gw.ts</code> 字符串<br>
         <strong>不负责</strong> 不读 descriptor，不解析参数，不决定文件路径，不探测 helper，不做字段路径字符串匹配。</p>
     </article>
@@ -792,8 +760,9 @@
 
   <h3>组合根 main.go</h3>
   <p>
-    根目录的 <code>main.go</code> 只有协议接线：创建 <code>config.Default()</code>，调用
-    <code>plugin.Run</code>，并把 <code>generator.GenerateAll</code> 作为回调传进去。
+    根目录的 <code>main.go</code> 只有协议收发：从 stdin 读出二进制并 <code>proto.Unmarshal</code> 成
+    <code>CodeGeneratorRequest</code>，调用 <code>plugin.Generator</code>，再把返回的
+    <code>CodeGeneratorResponse</code> 编码写回 stdout。
     没有业务逻辑，也没有包之间的隐式全局状态。
   </p>
 </section>
@@ -809,15 +778,14 @@
         <tr><th>包</th><th>依赖</th><th>被谁依赖</th><th>边界规则</th></tr>
       </thead>
       <tbody>
-        <tr><td><code>internal/config</code></td><td>无</td><td><code>plugin</code>、<code>naming</code>、<code>model</code>、<code>plan</code>、<code>generator</code></td><td>参数唯一所有者，不依赖任何内部包。</td></tr>
         <tr><td><code>internal/wkt</code></td><td>protoreflect</td><td><code>httprule</code>、<code>model</code></td><td>WKT 分类唯一来源。</td></tr>
         <tr><td><code>internal/codegen</code></td><td>无</td><td><code>plan</code>、<code>generator</code></td><td>纯 TypeScript 语法与文本，零 proto 语义。</td></tr>
-        <tr><td><code>internal/naming</code></td><td><code>config</code></td><td><code>model</code>、<code>plan</code>、<code>generator</code></td><td>纯字符串命名规则，不读 descriptor。</td></tr>
+        <tr><td><code>internal/naming</code></td><td>无</td><td><code>model</code>、<code>plan</code>、<code>generator</code></td><td>纯字符串命名规则，不读 descriptor。</td></tr>
         <tr><td><code>internal/httprule</code></td><td><code>wkt</code>、protobuf annotations</td><td><code>model</code></td><td>只解析规则语法，不认识 TS 名字与字段身份。</td></tr>
-        <tr><td><code>internal/model</code></td><td><code>config</code>、<code>httprule</code>、<code>naming</code>、<code>wkt</code></td><td><code>plan</code></td><td>唯一读 descriptor 的地方；字段身份与访问链在这里确定。</td></tr>
-        <tr><td><code>internal/plan</code></td><td><code>codegen</code>、<code>config</code>、<code>model</code>、<code>naming</code></td><td><code>generator</code></td><td>只读模型，产出不可变的渲染决策；不写文本。</td></tr>
-        <tr><td><code>internal/generator</code></td><td><code>codegen</code>、<code>config</code>、<code>model</code>、<code>naming</code>、<code>plan</code></td><td><code>main</code></td><td>只按模型与计划渲染文本，不读取 descriptor。</td></tr>
-        <tr><td><code>internal/plugin</code></td><td><code>config</code></td><td><code>main</code></td><td>只认协议和回调，不 import <code>generator</code>。</td></tr>
+        <tr><td><code>internal/model</code></td><td><code>httprule</code>、<code>naming</code>、<code>wkt</code></td><td><code>plan</code></td><td>唯一读 descriptor 的地方；字段身份与访问链在这里确定。</td></tr>
+        <tr><td><code>internal/plan</code></td><td><code>codegen</code>、<code>model</code>、<code>naming</code></td><td><code>generator</code></td><td>只读模型，产出不可变的渲染决策；不写文本。</td></tr>
+        <tr><td><code>internal/generator</code></td><td><code>codegen</code>、<code>model</code>、<code>naming</code>、<code>plan</code></td><td><code>main</code></td><td>只按模型与计划渲染文本，不读取 descriptor。</td></tr>
+        <tr><td><code>internal/plugin</code></td><td><code>generator</code></td><td><code>main</code></td><td>协议适配：拒绝非空参数并组装响应。</td></tr>
       </tbody>
     </table>
   </div>
@@ -828,8 +796,7 @@
       如果它决定“这个文件需要什么、用什么名字、怎么编码”，它属于 <code>plan</code>；
       如果它决定 TypeScript 文本长什么样，它属于 <code>generator</code>；
       如果它是固定的 TypeScript 语法、helper 或传输契约文本，它属于 <code>codegen</code>；
-      如果它只负责参数解析，它属于 <code>config</code>；
-      如果它只负责协议收发，它属于 <code>plugin</code>。
+      如果它只负责请求/响应协议适配，它属于 <code>plugin</code>。
     </p>
   </div>
 </section>
@@ -840,13 +807,12 @@
   <ol class="steps">
     <li>
       <strong>读请求。</strong>
-      <code>plugin.Run</code> 从 stdin 读出二进制，<code>proto.Unmarshal</code> 成
-      <code>CodeGeneratorRequest</code>。
+      <code>main</code> 从 stdin 读出二进制，<code>proto.Unmarshal</code> 成
+      <code>CodeGeneratorRequest</code>，再交给 <code>plugin.Generator</code>。
     </li>
     <li>
       <strong>解析参数。</strong>
-      <code>Handle</code> 在边界调用一次 <code>cfg.Parse</code>，从默认值开始解析并只在成功后提交，
-      解析 <code>import_extension</code> 和 <code>use_proto_names</code>，未知或重复参数直接报用户错误。
+      <code>Generator</code> 在入口检查参数串：插件零配置，非空即报未知参数。
     </li>
     <li>
       <strong>建 descriptor 注册表。</strong>
@@ -905,7 +871,7 @@
     <li>
       <strong>组装响应输出。</strong>
       <code>GenerateAll</code> 返回 <code>[]*pluginpb.CodeGeneratorResponse_File</code>；
-      <code>Handle</code> 把它们放进 <code>CodeGeneratorResponse</code>，<code>Run</code> 编码后写回 stdout，
+      <code>plugin.Generator</code> 把它们放进 <code>CodeGeneratorResponse</code>，<code>main</code> 编码后写回 stdout，
       protoc 按 <code>--ts_out</code> 目录写出 <code>user/v1/user.pb.gw.ts</code>。
     </li>
   </ol>
@@ -932,12 +898,10 @@
     同一字段无论写成 <code>book_id</code> 还是 <code>bookId</code>，都只有一种身份。
   </p>
 
-  <h3>3. 参数只有一个所有者</h3>
+  <h3>3. 插件零配置</h3>
   <p>
-    <code>config.Options</code> 持有全部 protoc 参数，<code>Parse</code>、
-    <code>Set</code> 与 <code>Validate</code> 都在同一个包里。plugin 在入口调用一次
-    <code>Parse</code>，model、plan、generator 读取同一份 typed 值，不再出现两套 Options
-    或参数路由漂移。
+    当前不接受任何参数：<code>plugin.Generator</code> 在入口直接拒绝非空参数串，
+    报未知参数的用户错误，其余层不持有也不读取参数。
   </p>
 
   <h3>4. WKT 与 TS 语法各有唯一所有者</h3>
@@ -987,9 +951,9 @@
       </thead>
       <tbody>
         <tr>
-          <td>新增或修改一个参数</td>
-          <td><code>internal/config/options.go</code> 的字段、<code>Set</code>、<code>Validate</code></td>
-          <td>不要在 <code>plugin</code> 或 <code>generator</code> 再建一份 Options。</td>
+          <td>未来新增插件参数</td>
+          <td><code>internal/plugin/run.go</code> 的 <code>Generator</code> 参数检查处</td>
+          <td>不要在 <code>model</code> 或 <code>generator</code> 里各自解析原始参数串。</td>
         </tr>
         <tr>
           <td>新增 WKT 或改变 query 叶子判断</td>
@@ -1052,9 +1016,9 @@
         <tr><th>层</th><th>测试</th><th>验证什么</th></tr>
       </thead>
       <tbody>
-        <tr><td>参数</td><td><code>internal/config</code> 被 plugin/generator 测试间接覆盖</td><td>参数默认值、错误文案、重复参数。</td></tr>
+        <tr><td>参数</td><td><code>internal/plugin/run_test.go</code></td><td>空参数通过、任意参数报 unknown parameter、错误进响应。</td></tr>
         <tr><td>契约</td><td><code>internal/naming/file_test.go</code></td><td>输出路径、相对 import、别名基名。</td></tr>
-        <tr><td>规则</td><td><code>internal/httprule/template_test.go</code></td><td>模板解析、变量、verb、多段路径。</td></tr>
+        <tr><td>规则</td><td><code>internal/httprule/template_test.go</code></td><td>模板解析、变量与子模板、verb、多段路径、官方兼容用例与非法模板拒绝。</td></tr>
         <tr><td>模型</td><td><code>internal/generator/*_test.go</code>、<code>internal/verify</code></td><td>规范字段身份、绑定分区性质（query 不与 path/body 重叠）。</td></tr>
         <tr><td>计划</td><td><code>internal/plan/plan_test.go</code></td><td>import 与别名、helper 需求与保留名、query 编码、未解析类型报错。</td></tr>
         <tr><td>渲染</td><td><code>internal/generator/*_test.go</code></td><td>golden 输出、类型矩阵、oneof、冲突、跳过规则。</td></tr>

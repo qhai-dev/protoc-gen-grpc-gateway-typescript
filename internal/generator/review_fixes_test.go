@@ -99,7 +99,7 @@ func TestSharedModuleReferencesKeepServiceFileTypes(t *testing.T) {
 	}
 	typesOut := out["api/v1/types.pb.gw.ts"]
 	for _, want := range []string{
-		`import type * as service from "./service.pb.gw";`,
+		`import type * as service from "./service.pb.gw.ts";`,
 		"target?: service.Target;",
 	} {
 		if !strings.Contains(typesOut, want) {
@@ -139,7 +139,7 @@ func TestWKTRequestRootRulesAreValidated(t *testing.T) {
 				FileToGenerate: []string{"api/v1/at.proto"},
 				ProtoFile:      []*descriptorpb.FileDescriptorProto{timestamp, file},
 			}
-			resp := runRequest(t, req, "", nil)
+			resp := runRequest(t, req, "")
 			if !strings.Contains(resp.GetError(), tc.want) {
 				t.Fatalf("error %q does not contain %q", resp.GetError(), tc.want)
 			}
@@ -323,7 +323,7 @@ func TestPathVariableTypesAreValidated(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			resp := runRequest(t, buildRequest(getRule(tc.path)), "", nil)
+			resp := runRequest(t, buildRequest(getRule(tc.path)), "")
 			if !strings.Contains(resp.GetError(), tc.want) {
 				t.Fatalf("error %q does not contain %q", resp.GetError(), tc.want)
 			}
@@ -333,7 +333,7 @@ func TestPathVariableTypesAreValidated(t *testing.T) {
 	t.Run("timestamp allowed", func(t *testing.T) {
 		out := generateFromRequest(t, buildRequest(getRule("/v1/things/{at}")), "")
 		client := out["api/v1/thing.pb.gw.ts"]
-		if !strings.Contains(client, "url: `/v1/things/${encodeURIComponent(String(request.at))}`") {
+		if !strings.Contains(client, "url: `/v1/things/${request.at}`") {
 			t.Errorf("timestamp path variable was not encoded\n%s", client)
 		}
 	})
@@ -349,7 +349,7 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 			FileToGenerate: []string{"api/v1/thing.proto"},
 			ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 		}
-		resp := runRequest(t, req, "", nil)
+		resp := runRequest(t, req, "")
 		if !strings.Contains(resp.GetError(), `declaration "class" is a TypeScript reserved word`) {
 			t.Fatalf("expected a reserved-word error, got %q", resp.GetError())
 		}
@@ -362,7 +362,7 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 			FileToGenerate: []string{"api/v1/thing.proto"},
 			ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 		}
-		resp := runRequest(t, req, "", nil)
+		resp := runRequest(t, req, "")
 		if !strings.Contains(resp.GetError(), `declaration "string" is a TypeScript type keyword`) {
 			t.Fatalf("expected a type-keyword error, got %q", resp.GetError())
 		}
@@ -375,7 +375,7 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 			FileToGenerate: []string{"api/v1/thing.proto"},
 			ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 		}
-		resp := runRequest(t, req, "", nil)
+		resp := runRequest(t, req, "")
 		if !strings.Contains(resp.GetError(), `declaration "Record" shadows TypeScript type "Record"`) {
 			t.Fatalf("expected a Record shadow error, got %q", resp.GetError())
 		}
@@ -397,7 +397,7 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 			FileToGenerate: []string{"api/v1/thing.proto"},
 			ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 		}
-		resp := runRequest(t, req, "", nil)
+		resp := runRequest(t, req, "")
 		if !strings.Contains(resp.GetError(), `declaration "Promise" shadows TypeScript type "Promise"`) {
 			t.Fatalf("expected a Promise shadow error, got %q", resp.GetError())
 		}
@@ -410,7 +410,7 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 			FileToGenerate: []string{"api/v1/plain.proto"},
 			ProtoFile:      []*descriptorpb.FileDescriptorProto{noService},
 		}
-		if plain := runRequest(t, plainReq, "", nil); plain.GetError() != "" {
+		if plain := runRequest(t, plainReq, ""); plain.GetError() != "" {
 			t.Errorf("a file with no client does not use Promise and must allow the name: %q", plain.GetError())
 		}
 	})
@@ -418,7 +418,10 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 	t.Run("value global shadow", func(t *testing.T) {
 		file := proto3File("api/v1/thing.proto", "api.v1")
 		file.MessageType = []*descriptorpb.DescriptorProto{
-			message("Req", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+			message("Req",
+				scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING),
+				scalarField("name", 2, descriptorpb.FieldDescriptorProto_TYPE_STRING),
+			),
 			message("Res", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
 		}
 		file.Service = []*descriptorpb.ServiceDescriptorProto{{
@@ -431,7 +434,7 @@ func TestTypeScriptDeclarationCollisionsAreRejected(t *testing.T) {
 			FileToGenerate: []string{"api/v1/thing.proto"},
 			ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 		}
-		resp := runRequest(t, req, "", nil)
+		resp := runRequest(t, req, "")
 		if !strings.Contains(resp.GetError(), `declaration "String" shadows TypeScript global "String"`) {
 			t.Fatalf("expected a String shadow error, got %q", resp.GetError())
 		}
@@ -485,7 +488,7 @@ func TestUngeneratedImportIsRejected(t *testing.T) {
 		ProtoFile:      []*descriptorpb.FileDescriptorProto{dep, file},
 	}
 
-	resp := runRequest(t, req, "", nil)
+	resp := runRequest(t, req, "")
 	for _, want := range []string{"not generated by this request", "add it to the protoc invocation"} {
 		if !strings.Contains(resp.GetError(), want) {
 			t.Fatalf("error %q does not contain %q", resp.GetError(), want)
@@ -520,7 +523,7 @@ func TestImportAliasAvoidsUsedTypeScriptGlobal(t *testing.T) {
 	out := generateFromRequest(t, req, "")
 	client := out["api/v1/thing.pb.gw.ts"]
 	for _, want := range []string{
-		`import type * as Record_2 from "../../common/Record.pb.gw";`,
+		`import type * as Record_2 from "../../common/Record.pb.gw.ts";`,
 		"payload?: Record_2.Payload;",
 		"export type EmptyRes = Record<string, never>;",
 	} {

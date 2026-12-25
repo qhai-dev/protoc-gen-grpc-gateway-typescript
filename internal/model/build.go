@@ -10,14 +10,12 @@ import (
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/pluginpb"
 
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/httprule"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/naming"
 )
 
 // Builder resolves protoreflect descriptors into a Model.
 type Builder struct {
-	cfg   *config.Options
 	model *Model
 
 	// generated marks the files that will produce output. A name collision only
@@ -38,9 +36,8 @@ type nameClaim struct {
 }
 
 // NewBuilder starts a builder.
-func NewBuilder(cfg *config.Options) *Builder {
+func NewBuilder() *Builder {
 	return &Builder{
-		cfg:       cfg,
 		generated: map[*File]bool{},
 		claims:    map[*File][]nameClaim{},
 		model: &Model{
@@ -115,6 +112,10 @@ func (b *Builder) Build(req *pluginpb.CodeGeneratorRequest) (*Model, error) {
 			return nil, err
 		}
 	}
+
+	// Fields bound to a path variable are required in the generated request
+	// type, so the client can interpolate them without runtime validation.
+	b.markRequiredPathFields()
 
 	// Emit only the declarations reachable from generated HTTP methods. Files
 	// with no services keep every declaration as shared type modules.
@@ -323,7 +324,7 @@ func (b *Builder) resolveMessage(pm protoreflect.MessageDescriptor) *Message {
 	for i := 0; i < fields.Len(); i++ {
 		pf := fields.Get(i)
 		f := &Field{
-			Name:      naming.FieldName(b.cfg, string(pf.Name())),
+			Name:      naming.FieldName(string(pf.Name())),
 			ProtoName: string(pf.Name()),
 			Comment:   leadingComment(pf),
 			Type:      b.resolveType(pf),
@@ -375,6 +376,54 @@ func (b *Builder) resolveSingular(fd protoreflect.FieldDescriptor) *Type {
 	default:
 		return &Type{Kind: KindScalar, Scalar: fd.Kind()}
 	}
+}
+
+// markRequiredPathFields marks every field along a request path variable as a
+// required TypeScript property. Oneof members stay optional because their
+// rendered union still includes an all-unset arm.
+func (b *Builder) markRequiredPathFields() {
+	for _, file := range b.model.Files {
+		for _, svc := range file.Services {
+			for _, method := range svc.Methods {
+				for _, binding := range method.Bindings {
+					for _, pv := range binding.PathVariables {
+						if pv.Literal != "" {
+							continue
+						}
+						b.markPathVariableRequired(pv)
+					}
+				}
+			}
+		}
+	}
+}
+
+func (b *Builder) markPathVariableRequired(pv *PathVariable) {
+	fields := make([]*Field, 0, len(pv.Access.Steps))
+	for _, step := range pv.Access.Steps {
+		msg := b.model.LookupMessage(step.Message)
+		if msg == nil {
+			return
+		}
+		var field *Field
+		for _, f := range msg.Fields {
+			if f.ProtoName == step.ProtoName {
+				field = f
+				break
+			}
+		}
+		if field == nil || field.Oneof != nil {
+			return
+		}
+		fields = append(fields, field)
+	}
+	if len(fields) == 0 {
+		return
+	}
+	for _, field := range fields {
+		field.Required = true
+	}
+	pv.Required = true
 }
 
 // resolveServices builds every service, method and HTTP binding of a generated
@@ -484,26 +533,29 @@ func (b *Builder) buildMethod(pm protoreflect.MethodDescriptor) (*Method, error)
 		// with its resolved variable, so rendering never looks a variable back
 		// up by path spelling.
 		for _, seg := range rule.Template.Segments {
-			if seg.Variable == nil {
+			switch seg.Kind {
+			case httprule.LiteralSeg:
 				binding.Segments = append(binding.Segments, BindingSegment{Literal: seg.Literal})
-				continue
+			case httprule.VariableSeg:
+				v := seg.Variable
+				acc, err := b.ResolveAccess(pm.Input(), v.FieldPath)
+				if err != nil {
+					return nil, err
+				}
+				if err := validatePathVariable(v.FieldPath, acc); err != nil {
+					return nil, fmt.Errorf("%s: %w", pm.FullName(), err)
+				}
+				pv := &PathVariable{
+					FieldPath: v.FieldPath,
+					Access:    acc,
+					Literal:   literalPattern(v.Pattern),
+				}
+				binding.PathVariables = append(binding.PathVariables, pv)
+				binding.Segments = append(binding.Segments, BindingSegment{Variable: pv})
+			default:
+				// canonicalTemplate rejects unbound wildcards before this point.
+				return nil, fmt.Errorf("%s: http rule %d: path %q contains an unbound wildcard", pm.FullName(), i+1, rule.Template.Raw)
 			}
-			v := seg.Variable
-			acc, err := b.ResolveAccess(pm.Input(), v.FieldPath)
-			if err != nil {
-				return nil, err
-			}
-			if err := validatePathVariable(v.FieldPath, acc); err != nil {
-				return nil, fmt.Errorf("%s: %w", pm.FullName(), err)
-			}
-			pv := &PathVariable{
-				FieldPath: v.FieldPath,
-				Access:    acc,
-				MultiSeg:  v.MultiSeg,
-				Literal:   fixedSubTemplate(v.SubSegments),
-			}
-			binding.PathVariables = append(binding.PathVariables, pv)
-			binding.Segments = append(binding.Segments, BindingSegment{Variable: pv})
 		}
 		if !binding.BodyAll && !binding.Body.Empty() {
 			acc, err := b.ResolveAccess(pm.Input(), binding.Body)
@@ -694,21 +746,29 @@ func canonicalFieldPath(msg protoreflect.MessageDescriptor, raw httprule.FieldPa
 }
 
 // canonicalTemplate clones t with every variable field path in proto names and
-// re-validates the template after canonicalization.
+// re-validates the template after canonicalization. A top-level "*" or "**" is
+// rejected: the gateway would route it, but the client has no request field to
+// take the matched value from.
 func canonicalTemplate(msg protoreflect.MessageDescriptor, t *httprule.Template, method protoreflect.MethodDescriptor, index int) (*httprule.Template, error) {
 	out := &httprule.Template{Verb: t.Verb, Raw: t.Raw, Segments: make([]httprule.Segment, len(t.Segments))}
 	for i, seg := range t.Segments {
-		if seg.Variable == nil {
+		switch seg.Kind {
+		case httprule.WildcardSeg, httprule.DeepWildcardSeg:
+			return nil, fmt.Errorf(
+				"%s: http rule %d: path %q contains an unbound wildcard segment; bind it to a request field with {field=...}",
+				method.FullName(), index+1, t.Raw,
+			)
+		case httprule.VariableSeg:
+			v := *seg.Variable
+			canonical, err := canonicalFieldPath(msg, v.FieldPath)
+			if err != nil {
+				return nil, fmt.Errorf("%s: http rule %d: path %q: %w", method.FullName(), index+1, t.Raw, err)
+			}
+			v.FieldPath = canonical
+			out.Segments[i] = httprule.Segment{Kind: httprule.VariableSeg, Variable: &v}
+		default:
 			out.Segments[i] = seg
-			continue
 		}
-		v := *seg.Variable
-		canonical, err := canonicalFieldPath(msg, v.FieldPath)
-		if err != nil {
-			return nil, fmt.Errorf("%s: http rule %d: path %q: %w", method.FullName(), index+1, t.Raw, err)
-		}
-		v.FieldPath = canonical
-		out.Segments[i] = httprule.Segment{Variable: &v}
 	}
 	if err := out.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: http rule %d: %w", method.FullName(), index+1, err)
@@ -735,17 +795,19 @@ func (b *Builder) buildQueryField(root protoreflect.MessageDescriptor, leaf http
 	}, nil
 }
 
-// fixedSubTemplate returns the literal text of a sub-template with no wildcard,
-// e.g. {name=shippers} -> "shippers". It returns "" when the value comes from the
-// request, which is every template with "*" or "**".
-func fixedSubTemplate(subs []string) string {
-	if len(subs) == 0 {
+// literalPattern returns the literal text of a variable's sub-template when it
+// has no wildcard, e.g. {name=shippers} -> "shippers". It returns "" when the
+// value comes from the request, i.e. the pattern contains "*" or "**".
+func literalPattern(pattern []httprule.Segment) string {
+	if len(pattern) == 0 {
 		return ""
 	}
-	for _, s := range subs {
-		if s == "*" || s == "**" {
+	parts := make([]string, 0, len(pattern))
+	for _, seg := range pattern {
+		if seg.Kind != httprule.LiteralSeg {
 			return ""
 		}
+		parts = append(parts, seg.Literal)
 	}
-	return strings.Join(subs, "/")
+	return strings.Join(parts, "/")
 }

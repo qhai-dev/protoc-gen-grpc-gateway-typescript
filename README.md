@@ -28,8 +28,7 @@ Their proto files, and the `google.api` annotation descriptors (`annotations`,
 
 ```
 main.go                  protocol entry point: request in, response out
-internal/config          every protoc parameter in one Options value
-internal/plugin          the protoc protocol boundary
+internal/plugin          the protoc protocol boundary (rejects unknown parameters)
 internal/naming          output paths, type/field names and import specifiers
 internal/wkt             well-known type classification
 internal/httprule        google.api.http templates, bodies and query leaves
@@ -56,12 +55,29 @@ go build -o bin/protoc-gen-grpc-gateway-typescript .
 protoc \
   --plugin=protoc-gen-ts=bin/protoc-gen-grpc-gateway-typescript \
   -I proto -I path/to/google/api \
-  --ts_out=import_extension=.js:gen \
+  --ts_out=gen \
   user/v1/user.proto
 ```
 
 Protos do not need `option go_package`; the plugin reads descriptors directly
 and does not depend on `protogen`, so it works in projects that have no Go code.
+
+### TypeScript configuration
+
+Generated files import each other with an explicit `.ts` extension
+(`import type * as common from "./common.pb.gw.ts"`). The consuming project's
+`tsconfig.json` must allow that:
+
+- Bundler / Vite projects that do not emit with `tsc`:
+  `"allowImportingTsExtensions": true` with `"noEmit": true` (or
+  `"emitDeclarationOnly": true`).
+- Projects that emit JavaScript with `tsc` (including `NodeNext`):
+  `"rewriteRelativeImportExtensions": true` (TypeScript 5.7+). `tsc` rewrites
+  the `.ts` specifiers to `.js` in the emitted JavaScript. Declaration output
+  keeps the `.ts` specifier, so publishing compiled packages with cross-file
+  generated imports needs attention.
+
+Without one of these options TypeScript reports TS5097.
 
 ## Generated client
 
@@ -90,7 +106,7 @@ client in the same file:
 
 ```ts
 export type GetUserRequest = {
-  id?: string;
+  id: string;
 };
 
 // ... other messages ...
@@ -117,7 +133,7 @@ export class UserService {
   async GetUser(request: GetUserRequest, options?: HttpCallOptions): Promise<User> {
     return this.send<User>({
       ...options,
-      url: `/v1/users/${encodeURIComponent(String(request.id))}`,
+      url: `/v1/users/${request.id}`,
       method: "GET",
     });
   }
@@ -160,18 +176,19 @@ the same shape locally.
 
 Because the helpers share the file with the proto declarations, a message or enum
 named `HttpRequest`, `StreamingHttpRequest`, `HttpRequestOptions`,
-`HttpCallOptions`, `ServerStream`, `DuplexStream`, `JsonValue` or
-`encodePathSegments` is a generation error rather than a duplicate declaration
-that fails later in `tsc`. The same check rejects TypeScript keywords, type
-keywords such as `string`, and declarations that would shadow a global the file
-uses (`Record`, `Promise`, `String`, `Object`, `JSON`, `URLSearchParams`,
-`Error`, `encodeURIComponent`).
+`HttpCallOptions`, `ServerStream`, `DuplexStream` or `JsonValue` is a generation
+error rather than a duplicate declaration that fails later in `tsc`. The same
+check rejects TypeScript keywords, type keywords such as `string`, and
+declarations that would shadow a global the file uses (`Record`, `Promise`,
+`String`, `Object`, `JSON`, `URLSearchParams`, `Error`).
 
 ### HTTP rule semantics
 
-- **Path variables** are interpolated with `encodeURIComponent`. A multi-segment
-  variable (`{name=shippers/*}`) is encoded segment by segment so its slashes
-  stay literal. A path variable must be a scalar, an enum other than
+- **Path variables** are interpolated directly into the URL template, and the
+  fields they bind are required in the generated request types, so the generated
+  client needs no runtime validation, `String(...)` conversion or percent
+  encoding. Path values are inserted as-is, so callers are responsible for
+  providing URL-safe values. A path variable must be a scalar, an enum other than
   `google.protobuf.NullValue`, or an inlinable `Timestamp`, `Duration`,
   `FieldMask` or wrapper type. Repeated fields, maps, ordinary messages, `Any`,
   `Struct`, `Value`, `ListValue`, `Empty` and `HttpBody` are rejected at
@@ -279,14 +296,15 @@ message GetUserRequest {
 
 ```ts
 export type GetUserRequest = {
-  id?: string;
+  id: string;
 };
 ```
 
-Every singular field is optional: in the JSON form this SDK speaks, an unset
-scalar and a zero scalar are both absent. That is what lets a caller build a
-partial request, and it makes `0`, `false` and `""` distinguishable from "not
-set".
+Every singular field is optional unless it is bound to a path variable: in the
+JSON form this SDK speaks, an unset scalar and a zero scalar are both absent.
+That is what lets a caller build a partial request, and it makes `0`, `false`
+and `""` distinguishable from "not set". Path-bound fields are required so the
+generated URL interpolation is type-safe without runtime checks.
 
 64-bit integer fields map to `number`. The proto API should keep them within
 JavaScript's safe integer range (`Number.MAX_SAFE_INTEGER`).
@@ -298,14 +316,15 @@ written `Outer.Inner`.
 
 ## Options
 
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `import_extension` | (empty) | extension appended to relative imports |
-| `use_proto_names` | `false` | emit proto field names instead of lowerCamelCase derived from the proto field name |
+The plugin accepts no parameters; any configured parameter is rejected as an
+unknown parameter.
 
-Field naming matches `protoc-gen-grpc-gateway-ts`: by default property names
-are lowerCamelCase derived from the proto field name, so explicit `json_name`
-options are not used; `use_proto_names=true` keeps the proto spelling.
+Message field property names are lowerCamelCase derived from the proto field
+name, so explicit `json_name` options are not used. Message and enum names,
+service names, method names and enum value names are emitted as declared in
+the proto; nested messages and enums keep their nesting under their parent's
+TypeScript namespace. The gateway marshaler must be configured to match the
+field spelling so response fields use the same names.
 
 Every requested proto produces a `.pb.gw.ts` file; a proto with no declarations
 produces a header-only file so build systems can declare outputs ahead of time.

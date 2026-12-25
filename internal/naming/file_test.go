@@ -2,8 +2,6 @@ package naming
 
 import (
 	"testing"
-
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 )
 
 func TestFileBase(t *testing.T) {
@@ -25,35 +23,19 @@ func TestOutputFile(t *testing.T) {
 	}
 }
 
-func TestImportExtensionReplacesSourceExtension(t *testing.T) {
-	// NodeNext resolves the emitted specifier against the runtime file, so
-	// `address.pb.gw.ts` must become `address.pb.gw.js`, not
-	// `address.pb.gw.codegen.js`.
-	o := config.Default()
-	o.ImportExtension = ".js"
-
-	spec, _, ok := ImportPath(o, "user/v1/user.proto", "common/v1/address.proto")
+func TestImportPathUsesExplicitTsExtension(t *testing.T) {
+	spec, _, ok := ImportPath("user/v1/user.proto", "common/v1/address.proto")
 	if !ok {
 		t.Fatal("expected an import path")
 	}
-	if spec != "../../common/v1/address.pb.gw.js" {
-		t.Errorf("spec = %q", spec)
-	}
-}
-
-func TestImportWithoutExtension(t *testing.T) {
-	o := config.Default()
-	spec, _, _ := ImportPath(o, "user/v1/user.proto", "common/v1/address.proto")
-	if spec != "../../common/v1/address.pb.gw" {
+	if spec != "../../common/v1/address.pb.gw.ts" {
 		t.Errorf("spec = %q", spec)
 	}
 }
 
 func TestImportSameDirectory(t *testing.T) {
-	o := config.Default()
-	o.ImportExtension = ".js"
-	spec, _, _ := ImportPath(o, "user/v1/user.proto", "user/v1/order.proto")
-	if spec != "./order.pb.gw.js" {
+	spec, _, _ := ImportPath("user/v1/user.proto", "user/v1/order.proto")
+	if spec != "./order.pb.gw.ts" {
 		t.Errorf("spec = %q", spec)
 	}
 }
