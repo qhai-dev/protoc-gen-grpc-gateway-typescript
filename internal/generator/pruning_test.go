@@ -212,7 +212,7 @@ func TestReachabilityCrossesGeneratedFiles(t *testing.T) {
 		ProtoFile:      []*descriptorpb.FileDescriptorProto{a, b},
 	}
 
-	out := generateFromRequest(t, req, "import_extension=.js")
+	out := generateFromRequest(t, req, "")
 	common := out["common/v1/common.pb.gw.ts"]
 	if !strings.Contains(common, "export type Used = {") {
 		t.Errorf("referenced sibling type must stay in the imported file\n%s", common)
@@ -225,7 +225,7 @@ func TestReachabilityCrossesGeneratedFiles(t *testing.T) {
 	}
 
 	client := out["api/v1/b.pb.gw.ts"]
-	if !strings.Contains(client, `import type * as common from "../../common/v1/common.pb.gw.js";`) {
+	if !strings.Contains(client, `import type * as common from "../../common/v1/common.pb.gw.ts";`) {
 		t.Errorf("cross-file reference must still import the sibling\n%s", client)
 	}
 	if strings.Contains(client, "export type BUnused =") {

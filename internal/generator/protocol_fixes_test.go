@@ -77,7 +77,7 @@ func TestEditionsAreSupported(t *testing.T) {
 		FileToGenerate: []string{"edition/v1/thing.proto"},
 		ProtoFile:      []*descriptorpb.FileDescriptorProto{editionFile()},
 	}
-	resp := runRequest(t, req, "", nil)
+	resp := runRequest(t, req, "")
 	if got := resp.GetError(); got != "" {
 		t.Fatalf("edition file generation failed: %s", got)
 	}

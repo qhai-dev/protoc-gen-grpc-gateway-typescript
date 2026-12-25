@@ -277,8 +277,126 @@ func TestReservedNameCollisionFails(t *testing.T) {
 		ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 	}
 
-	resp := runRequest(t, req, "", nil)
+	resp := runRequest(t, req, "")
 	if got := resp.GetError(); !strings.Contains(got, "HttpRequest") {
 		t.Fatalf("expected a reserved-name error, got %q", got)
+	}
+}
+
+// TestMultiSegmentVariableDoesNotRepeatPatternPrefix covers the AIP-127
+// resource name form: request.name carries the whole name ("shippers/123"), so
+// the literal "shippers" in the pattern is not emitted a second time.
+func TestMultiSegmentVariableDoesNotRepeatPatternPrefix(t *testing.T) {
+	file := proto3File("api/v1/thing.proto", "api.v1")
+	file.MessageType = []*descriptorpb.DescriptorProto{
+		message("Req", scalarField("name", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+		message("Res", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+	}
+	file.Service = []*descriptorpb.ServiceDescriptorProto{{
+		Name: proto.String("ThingService"),
+		Method: []*descriptorpb.MethodDescriptorProto{
+			methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule("/v1/{name=shippers/*}")),
+		},
+	}}
+	req := &pluginpb.CodeGeneratorRequest{
+		FileToGenerate: []string{"api/v1/thing.proto"},
+		ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
+	}
+
+	out := generateFromRequest(t, req, "")
+	client := out["api/v1/thing.pb.gw.ts"]
+	if !strings.Contains(client, "url: `/v1/${request.name}`,") {
+		t.Errorf("a multi-segment variable must interpolate the whole value\n%s", client)
+	}
+	if strings.Contains(client, "/shippers/") {
+		t.Errorf("the pattern prefix must not be emitted separately\n%s", client)
+	}
+}
+
+// TestFixedMultiSegmentSubTemplate checks that a fixed multi-segment pattern
+// such as {name=shippers/things} renders as one literal path.
+func TestFixedMultiSegmentSubTemplate(t *testing.T) {
+	file := proto3File("api/v1/thing.proto", "api.v1")
+	file.MessageType = []*descriptorpb.DescriptorProto{
+		message("Req", scalarField("name", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+		message("Res", scalarField("id", 1, descriptorpb.FieldDescriptorProto_TYPE_STRING)),
+	}
+	file.Service = []*descriptorpb.ServiceDescriptorProto{{
+		Name: proto.String("ThingService"),
+		Method: []*descriptorpb.MethodDescriptorProto{
+			methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule("/v1/{name=shippers/things}")),
+		},
+	}}
+	req := &pluginpb.CodeGeneratorRequest{
+		FileToGenerate: []string{"api/v1/thing.proto"},
+		ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
+	}
+
+	out := generateFromRequest(t, req, "")
+	client := out["api/v1/thing.pb.gw.ts"]
+	if !strings.Contains(client, "url: `/v1/shippers/things`,") {
+		t.Errorf("a fixed multi-segment pattern must be emitted literally\n%s", client)
+	}
+	if strings.Contains(client, "request.name") {
+		t.Errorf("a fixed pattern must not use the request value\n%s", client)
+	}
+	if !strings.Contains(client, "export type Req = {\n  name?: string;\n};") {
+		t.Errorf("a fixed pattern must leave the field optional\n%s", client)
+	}
+}
+
+// TestLiteralColonAndVerb checks verb tokenization: a colon inside a literal
+// segment stays part of the literal, and only the trailing ":publish" is the
+// verb.
+func TestLiteralColonAndVerb(t *testing.T) {
+	out := generateFromRequest(t, serviceRequest(
+		methodWithRule("PublishBook", "api.v1.Req", "api.v1.Res", getRule("/v1/a:b/books/{id}:publish")),
+	), "")
+	client := out["api/v1/thing.pb.gw.ts"]
+	if !strings.Contains(client, "url: `/v1/a:b/books/${request.id}:publish`,") {
+		t.Errorf("literal colon and verb were not split at the last colon\n%s", client)
+	}
+}
+
+// TestVerbWithColonsAfterVariable checks that everything after the colon that
+// follows a variable is the verb, including further colons.
+func TestVerbWithColonsAfterVariable(t *testing.T) {
+	out := generateFromRequest(t, serviceRequest(
+		methodWithRule("BatchGetThing", "api.v1.Req", "api.v1.Res", getRule("/v1/{id}:batch:get")),
+	), "")
+	client := out["api/v1/thing.pb.gw.ts"]
+	if !strings.Contains(client, "url: `/v1/${request.id}:batch:get`,") {
+		t.Errorf("a verb after a variable must keep its colons\n%s", client)
+	}
+}
+
+// TestUnboundWildcardIsRejected checks that a top-level "*" or "**" fails
+// generation: the gateway would route it, but no request field can supply the
+// matched value.
+func TestUnboundWildcardIsRejected(t *testing.T) {
+	for _, path := range []string{"/v1/*", "/v1/*/**"} {
+		resp := runRequest(t, serviceRequest(
+			methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule(path)),
+		), "")
+		if got := resp.GetError(); !strings.Contains(got, "unbound wildcard") {
+			t.Errorf("path %q: expected an unbound wildcard error, got %q", path, got)
+		}
+	}
+}
+
+// TestMalformedTemplateIsRejected checks that templates the gateway rejects
+// fail generation instead of producing a client with a broken URL.
+func TestMalformedTemplateIsRejected(t *testing.T) {
+	for _, path := range []string{
+		"/v1/{a=shippers/{b}}",
+		"/v1/{1abc}",
+		"/v1/{id}:",
+	} {
+		resp := runRequest(t, serviceRequest(
+			methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule(path)),
+		), "")
+		if resp.GetError() == "" {
+			t.Errorf("path %q: expected a generation error", path)
+		}
 	}
 }

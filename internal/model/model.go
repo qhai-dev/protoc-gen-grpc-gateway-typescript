@@ -143,7 +143,7 @@ type EnumValue struct {
 // Field is one proto field with everything the generators need.
 type Field struct {
 	// Name is the property name emitted in TypeScript: lowerCamelCase derived
-	// from the proto name by default, the proto name when use_proto_names=true.
+	// from the proto field name, ignoring json_name.
 	Name string
 	// ProtoName is always the descriptor's name.
 	ProtoName string

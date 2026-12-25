@@ -13,7 +13,6 @@ import (
 	"slices"
 
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/codegen"
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/model"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/naming"
 )
@@ -111,14 +110,14 @@ type QueryFieldPlan struct {
 }
 
 // Build computes the rendering plan for every generated file in m.
-func Build(m *model.Model, cfg *config.Options) (*Plan, error) {
+func Build(m *model.Model) (*Plan, error) {
 	generated := make(map[string]bool, len(m.Files))
 	for _, f := range m.Files {
 		generated[f.ProtoPath] = true
 	}
 	out := &Plan{}
 	for _, f := range m.Files {
-		fp, err := buildFile(f, cfg, generated)
+		fp, err := buildFile(f, generated)
 		if err != nil {
 			return nil, err
 		}
@@ -127,7 +126,7 @@ func Build(m *model.Model, cfg *config.Options) (*Plan, error) {
 	return out, nil
 }
 
-func buildFile(f *model.File, cfg *config.Options, generated map[string]bool) (*FilePlan, error) {
+func buildFile(f *model.File, generated map[string]bool) (*FilePlan, error) {
 	fp := &FilePlan{
 		Model:          f,
 		ProtoPath:      f.ProtoPath,
@@ -143,7 +142,6 @@ func buildFile(f *model.File, cfg *config.Options, generated map[string]bool) (*
 	fp.Services = services
 
 	collector := &collector{
-		cfg:         cfg,
 		source:      f.ProtoPath,
 		fp:          fp,
 		generated:   generated,

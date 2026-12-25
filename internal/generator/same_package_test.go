@@ -44,13 +44,13 @@ func twoFileRequest(t *testing.T) *pluginpb.CodeGeneratorRequest {
 // index: a type from another file of the same package must import that file,
 // never the importing file itself.
 func TestSamePackageMultipleFiles(t *testing.T) {
-	out := generateFromRequest(t, twoFileRequest(t), "import_extension=.js")
+	out := generateFromRequest(t, twoFileRequest(t), "")
 
 	bType, ok := out["dual/v1/b.pb.gw.ts"]
 	if !ok {
 		t.Fatalf("missing dual/v1/b.pb.gw.ts, got %v", keys(out))
 	}
-	if want := `import type * as a from "./a.pb.gw.js";`; !strings.Contains(bType, want) {
+	if want := `import type * as a from "./a.pb.gw.ts";`; !strings.Contains(bType, want) {
 		t.Errorf("b.pb.gw.ts must import the sibling file of the same package\nwant %q in:\n%s", want, bType)
 	}
 	if strings.Contains(bType, `from "./b.pb`) {

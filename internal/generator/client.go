@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/codegen"
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/model"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/plan"
 )
@@ -19,12 +18,11 @@ import (
 // default parameter serialization, because that serialization is not what
 // grpc-gateway parses.
 type ClientGenerator struct {
-	cfg *config.Options
 }
 
 // NewClient starts a client generator.
-func NewClient(cfg *config.Options) *ClientGenerator {
-	return &ClientGenerator{cfg: cfg}
+func NewClient() *ClientGenerator {
+	return &ClientGenerator{}
 }
 
 // Generate renders the service declarations for one proto file. render is bound
@@ -32,7 +30,7 @@ func NewClient(cfg *config.Options) *ClientGenerator {
 // cross-file import lands in the same file. It returns "" when the file declares
 // no service.
 func (g *ClientGenerator) Generate(fp *plan.FilePlan, render *Renderer) (string, error) {
-	b := &clientBuilder{cfg: g.cfg, render: render}
+	b := &clientBuilder{render: render}
 	view := clientView{Services: b.services(fp)}
 	if b.err != nil {
 		return "", b.err
@@ -87,7 +85,6 @@ type queryFieldView struct {
 
 // clientBuilder converts a file plan into template data.
 type clientBuilder struct {
-	cfg    *config.Options
 	render *Renderer
 	err    error
 }
@@ -317,6 +314,10 @@ func (b *clientBuilder) renderType(t *model.Type, repeated bool) string {
 }
 
 // urlExpression renders the URL assembly, including query string appending.
+//
+// A variable such as {name=shippers/*} captures the whole resource name in
+// request.name ("shippers/123"), so the field is interpolated as one value and
+// the pattern's literal prefix must not be emitted again.
 func (b *clientBuilder) urlExpression(binding *plan.BindingPlan) string {
 	var literal strings.Builder
 	literal.WriteString("`")

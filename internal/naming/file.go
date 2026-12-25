@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"path"
 	"strings"
-
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 )
 
 // FileBase returns the proto path with the .proto suffix removed. This is the
@@ -33,28 +31,21 @@ func OutputFile(protoPath string) string {
 // It returns ok=false for proto files that must never be generated or imported:
 // well-known types are inlined as TypeScript primitives, and the google.api
 // descriptors exist only to carry annotations.
-func ImportPath(o *config.Options, sourceProto, targetProto string) (spec, alias string, ok bool) {
+func ImportPath(sourceProto, targetProto string) (spec, alias string, ok bool) {
 	alias = ImportAlias(targetProto)
 	if SkipProto(targetProto) {
 		return "", "", false
 	}
-	return relativeImport(o, sourceProto, OutputFile(targetProto)), alias, true
+	return relativeImport(FileBase(sourceProto)+".ts", OutputFile(targetProto)), alias, true
 }
 
-// relativeImport builds a relative module specifier.
-//
-// import_extension exists for NodeNext, where the TypeScript source file
-// `address.pb.gw.ts` is imported as `./address.pb.gw.js`: the emitted specifier
-// must name the runtime file, not the source file. So only the `.ts` extension
-// is replaced, never the whole configured suffix: `user.client.ts` with
-// import_extension=.js becomes `user.client.js`, and a naive whole-suffix trim
-// would have produced `user.js`.
-//
-// With an empty import_extension the specifier is extensionless, which is what
-// bundler-style resolution (`moduleResolution: bundler`) expects.
-func relativeImport(o *config.Options, sourceProto, targetFile string) string {
-	target := strings.TrimSuffix(targetFile, ".ts") + o.ImportExtension
-	return relativePath(path.Dir(FileBase(sourceProto)+".ts"), target)
+// relativeImport builds a relative module specifier that names the generated
+// TypeScript source file explicitly (`./address.pb.gw.ts`). The extension is
+// part of the contract: TypeScript resolves it with allowImportingTsExtensions
+// (noEmit / bundler) or rewrites it to `.js` in emitted output with
+// rewriteRelativeImportExtensions.
+func relativeImport(sourceFile, targetFile string) string {
+	return relativePath(path.Dir(sourceFile), targetFile)
 }
 
 // relativePath builds a `./`-prefixed relative module specifier from one

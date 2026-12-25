@@ -1,10 +1,6 @@
 package naming
 
-import (
-	"testing"
-
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
-)
+import "testing"
 
 func TestFieldName(t *testing.T) {
 	cases := []struct{ proto, want string }{
@@ -14,17 +10,8 @@ func TestFieldName(t *testing.T) {
 		{"title", "title"},
 	}
 	for _, c := range cases {
-		if got := FieldName(config.Default(), c.proto); got != c.want {
+		if got := FieldName(c.proto); got != c.want {
 			t.Errorf("FieldName(%q) = %q, want %q", c.proto, got, c.want)
 		}
-	}
-}
-
-func TestFieldNameUseProtoNames(t *testing.T) {
-	o := config.Default()
-	o.UseProtoNames = true
-
-	if got := FieldName(o, "page_size"); got != "page_size" {
-		t.Errorf("FieldName(page_size) = %q, want page_size", got)
 	}
 }

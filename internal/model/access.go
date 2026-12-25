@@ -37,7 +37,7 @@ func (b *Builder) ResolveAccess(msg protoreflect.MessageDescriptor, path []strin
 	}
 	acc := &Access{}
 	for _, fd := range fds {
-		acc.Hops = append(acc.Hops, naming.FieldName(b.cfg, string(fd.Name())))
+		acc.Hops = append(acc.Hops, naming.FieldName(string(fd.Name())))
 		acc.Steps = append(acc.Steps, AccessStep{
 			Message:   fd.ContainingMessage().FullName(),
 			ProtoName: string(fd.Name()),

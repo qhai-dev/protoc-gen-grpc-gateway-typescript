@@ -204,7 +204,7 @@ func TestImportAliasAvoidsLocalDeclaration(t *testing.T) {
 	out := generateFromRequest(t, req, "")
 	client := out["api/v1/thing.pb.gw.ts"]
 	for _, want := range []string{
-		`import type * as user_2 from "../../common/user.pb.gw";`,
+		`import type * as user_2 from "../../common/user.pb.gw.ts";`,
 		"remote?: user_2.User;",
 		"export type user = {",
 	} {
@@ -242,7 +242,7 @@ func TestNestedPathThroughWKTIsRejected(t *testing.T) {
 		ProtoFile:      []*descriptorpb.FileDescriptorProto{timestamp, file},
 	}
 
-	resp := runRequest(t, req, "", nil)
+	resp := runRequest(t, req, "")
 	got := resp.GetError()
 	if !strings.Contains(got, "inlined well-known type") {
 		t.Fatalf("expected a WKT traversal error, got %q", got)
@@ -271,7 +271,7 @@ func TestServiceClassNameCollidesWithHelper(t *testing.T) {
 		ProtoFile:      []*descriptorpb.FileDescriptorProto{file},
 	}
 
-	resp := runRequest(t, req, "", nil)
+	resp := runRequest(t, req, "")
 	if got := resp.GetError(); !strings.Contains(got, "collides with a generated helper") {
 		t.Fatalf("expected a helper-name collision error, got %q", got)
 	}
@@ -295,15 +295,15 @@ func TestAdditionalBindingsAreNotValidated(t *testing.T) {
 	}
 }
 
-// TestLiteralPathEscapesBackslash checks that a backslash in a literal path
-// segment is escaped before it reaches a template literal.
-func TestLiteralPathEscapesBackslash(t *testing.T) {
-	out := generateFromRequest(t, serviceRequest(
+// TestInvalidLiteralPathIsRejected checks that a literal path segment with a
+// character outside RFC 3986 pchars (here a backslash) is rejected at parse
+// time instead of reaching the generated template literal.
+func TestInvalidLiteralPathIsRejected(t *testing.T) {
+	resp := runRequest(t, serviceRequest(
 		methodWithRule("GetThing", "api.v1.Req", "api.v1.Res", getRule(`/v1/a\b`)),
 	), "")
-	client := out["api/v1/thing.pb.gw.ts"]
-	if !strings.Contains(client, "/v1/a\\\\b") {
-		t.Errorf("backslash in a literal path segment was not escaped:\n%s", client)
+	if got := resp.GetError(); !strings.Contains(got, "invalid character in path segment") {
+		t.Fatalf("expected the invalid template to be rejected, got %q", got)
 	}
 }
 
@@ -334,7 +334,7 @@ func TestImportAliasAvoidsGeneratedHelper(t *testing.T) {
 	out := generateFromRequest(t, req, "")
 	client := out["api/v1/thing.pb.gw.ts"]
 	for _, want := range []string{
-		`import type * as HttpRequest_2 from "../../common/HttpRequest.pb.gw";`,
+		`import type * as HttpRequest_2 from "../../common/HttpRequest.pb.gw.ts";`,
 		"payload?: HttpRequest_2.Payload;",
 		"export type HttpRequest = <T>",
 	} {

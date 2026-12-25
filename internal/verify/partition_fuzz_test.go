@@ -7,8 +7,8 @@
 // bound to the URL path or sent as the request body.
 //
 // Field identity is the resolved TypeScript access chain the client renderer
-// emits (model.Access.Hops), so the check is invariant under
-// use_proto_names=true and under proto-vs-JSON spelling of the annotation.
+// emits (model.Access.Hops), so the check is invariant under proto-vs-JSON
+// spelling of the annotation.
 package verify_test
 
 import (
@@ -23,7 +23,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"google.golang.org/protobuf/types/pluginpb"
 
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/model"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/plugin"
 )
@@ -154,36 +153,27 @@ func partitionFile(path, body string) *descriptorpb.FileDescriptorProto {
 	}
 }
 
-// runPartitionCheck drives the real protocol entry point (plugin.Handle), then
-// runs the same model.Builder.Build call generator.GenerateAll makes and
-// inspects the resolved bindings the client renderer consumes. Invalid rules
-// are rejected by the real validator and count as a pass: only a resolved
-// binding that violates (P) is a finding.
-func runPartitionCheck(path, body string, useProtoNames bool) []string {
-	parameter := ""
-	if useProtoNames {
-		parameter = "use_proto_names=true"
-	}
+// runPartitionCheck drives the real protocol entry point (plugin.Generator),
+// then builds the model directly to inspect the resolved bindings the client
+// renderer consumes. Invalid rules are rejected by the real validator and
+// count as a pass: only a resolved binding that violates (P) is a finding.
+func runPartitionCheck(path, body string) []string {
 	req := &pluginpb.CodeGeneratorRequest{
 		FileToGenerate: []string{"verify/v1/thing.proto"},
 		ProtoFile: []*descriptorpb.FileDescriptorProto{
 			protodesc.ToFileDescriptorProto(timestamppb.File_google_protobuf_timestamp_proto),
 			partitionFile(path, body),
 		},
-		Parameter: proto.String(parameter),
 	}
 
-	cfg := config.Default()
-	var violations []string
-	plugin.Handle(req, cfg, func(req *pluginpb.CodeGeneratorRequest, cfg *config.Options) ([]*pluginpb.CodeGeneratorResponse_File, error) {
-		resolved, err := model.NewBuilder(cfg).Build(req)
-		if err != nil {
-			return nil, err
-		}
-		violations = checkPartition(resolved)
-		return nil, nil
-	})
-	return violations
+	if _, err := plugin.Generator(req); err != nil {
+		return nil
+	}
+	resolved, err := model.NewBuilder().Build(req)
+	if err != nil {
+		return nil
+	}
+	return checkPartition(resolved)
 }
 
 // checkPartition reports every query field that shares a field with, or is a
@@ -249,28 +239,26 @@ func overlap(a, b []string) bool { return prefixOf(a, b) || prefixOf(b, a) }
 func FuzzQueryExcludesPathAndBody(f *testing.F) {
 	seeds := []struct {
 		path, body string
-		protoNames bool
 	}{
 		// Clean baselines: proto names, nested, multi-segment, maps, WKT, body.
-		{"/v1/things/{id}", "", false},
-		{"/v1/things/{book_id}", "", false},
-		{"/v1/things/{book_id}", "", true},
-		{"/v1/users/{user.id}", "", false},
-		{"/v1/{user=users/*}/books", "", false},
-		{"/v1/things/{id}", "book", false},
-		{"/v1/things/{id}", "book.title", false},
-		{"/v1/things/{id}", "*", false},
-		{"/v1/things/{id}:activate", "", false},
+		{"/v1/things/{id}", ""},
+		{"/v1/things/{book_id}", ""},
+		{"/v1/users/{user.id}", ""},
+		{"/v1/{user=users/*}/books", ""},
+		{"/v1/things/{id}", "book"},
+		{"/v1/things/{id}", "book.title"},
+		{"/v1/things/{id}", "*"},
+		{"/v1/things/{id}:activate", ""},
 	}
 	for _, s := range seeds {
-		f.Add(s.path, s.body, s.protoNames)
+		f.Add(s.path, s.body)
 	}
 
-	f.Fuzz(func(t *testing.T, path, body string, useProtoNames bool) {
-		violations := runPartitionCheck(path, body, useProtoNames)
+	f.Fuzz(func(t *testing.T, path, body string) {
+		violations := runPartitionCheck(path, body)
 		if len(violations) > 0 {
-			t.Fatalf("path=%q body=%q use_proto_names=%v: %s",
-				path, body, useProtoNames, strings.Join(violations, "; "))
+			t.Fatalf("path=%q body=%q: %s",
+				path, body, strings.Join(violations, "; "))
 		}
 	})
 }
@@ -288,7 +276,7 @@ func TestJSONNameSpellingFindings(t *testing.T) {
 		{"body field", "/v1/things/{id}", "bookId"},
 	}
 	for _, c := range cases {
-		if v := runPartitionCheck(c.path, c.body, false); len(v) > 0 {
+		if v := runPartitionCheck(c.path, c.body); len(v) > 0 {
 			t.Errorf("%s: path=%q body=%q: %s", c.name, c.path, c.body, strings.Join(v, "; "))
 		}
 	}

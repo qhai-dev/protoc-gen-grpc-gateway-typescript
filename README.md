@@ -28,8 +28,7 @@ Their proto files, and the `google.api` annotation descriptors (`annotations`,
 
 ```
 main.go                  protocol entry point: request in, response out
-internal/config          every protoc parameter in one Options value
-internal/plugin          the protoc protocol boundary
+internal/plugin          the protoc protocol boundary (rejects unknown parameters)
 internal/naming          output paths, type/field names and import specifiers
 internal/wkt             well-known type classification
 internal/httprule        google.api.http templates, bodies and query leaves
@@ -56,12 +55,29 @@ go build -o bin/protoc-gen-grpc-gateway-typescript .
 protoc \
   --plugin=protoc-gen-ts=bin/protoc-gen-grpc-gateway-typescript \
   -I proto -I path/to/google/api \
-  --ts_out=import_extension=.js:gen \
+  --ts_out=gen \
   user/v1/user.proto
 ```
 
 Protos do not need `option go_package`; the plugin reads descriptors directly
 and does not depend on `protogen`, so it works in projects that have no Go code.
+
+### TypeScript configuration
+
+Generated files import each other with an explicit `.ts` extension
+(`import type * as common from "./common.pb.gw.ts"`). The consuming project's
+`tsconfig.json` must allow that:
+
+- Bundler / Vite projects that do not emit with `tsc`:
+  `"allowImportingTsExtensions": true` with `"noEmit": true` (or
+  `"emitDeclarationOnly": true`).
+- Projects that emit JavaScript with `tsc` (including `NodeNext`):
+  `"rewriteRelativeImportExtensions": true` (TypeScript 5.7+). `tsc` rewrites
+  the `.ts` specifiers to `.js` in the emitted JavaScript. Declaration output
+  keeps the `.ts` specifier, so publishing compiled packages with cross-file
+  generated imports needs attention.
+
+Without one of these options TypeScript reports TS5097.
 
 ## Generated client
 
@@ -300,14 +316,15 @@ written `Outer.Inner`.
 
 ## Options
 
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `import_extension` | (empty) | extension appended to relative imports |
-| `use_proto_names` | `false` | emit proto field names instead of lowerCamelCase derived from the proto field name |
+The plugin accepts no parameters; any configured parameter is rejected as an
+unknown parameter.
 
-Field naming matches `protoc-gen-grpc-gateway-ts`: by default property names
-are lowerCamelCase derived from the proto field name, so explicit `json_name`
-options are not used; `use_proto_names=true` keeps the proto spelling.
+Message field property names are lowerCamelCase derived from the proto field
+name, so explicit `json_name` options are not used. Message and enum names,
+service names, method names and enum value names are emitted as declared in
+the proto; nested messages and enums keep their nesting under their parent's
+TypeScript namespace. The gateway marshaler must be configured to match the
+field spelling so response fields use the same names.
 
 Every requested proto produces a `.pb.gw.ts` file; a proto with no declarations
 produces a header-only file so build systems can declare outputs ahead of time.

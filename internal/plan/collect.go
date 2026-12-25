@@ -5,7 +5,6 @@ import (
 
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/config"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/model"
 	"github.com/qhai-dev/protoc-gen-grpc-gateway-typescript/internal/naming"
 )
@@ -21,7 +20,6 @@ type importTarget struct {
 // order, recording namespace imports and whether JsonValue is needed. It also
 // rejects a type reference the renderers could only turn into `unknown`.
 type collector struct {
-	cfg         *config.Options
 	source      string
 	fp          *FilePlan
 	generated   map[string]bool
@@ -150,7 +148,7 @@ func (c *collector) addImport(targetProto, where string) error {
 			c.source, where, targetProto,
 		)
 	}
-	module, baseAlias, ok := naming.ImportPath(c.cfg, c.source, targetProto)
+	module, baseAlias, ok := naming.ImportPath(c.source, targetProto)
 	if !ok {
 		return fmt.Errorf("%s: %s references %s, which cannot be imported", c.source, where, targetProto)
 	}
