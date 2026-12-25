@@ -21,7 +21,7 @@ func supportedFeatures() uint64 {
 }
 
 const (
-	minEdition = descriptorpb.Edition_EDITION_PROTO2
+	minEdition = descriptorpb.Edition_EDITION_PROTO3
 	maxEdition = descriptorpb.Edition_EDITION_2024
 )
 

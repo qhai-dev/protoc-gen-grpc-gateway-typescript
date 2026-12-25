@@ -173,3 +173,13 @@ func TestGeneratorReportsBadPathVariableInResponse(t *testing.T) {
 		t.Fatal("expected a user error in response.error")
 	}
 }
+
+func TestGeneratorDeclaresProto3MinimumEdition(t *testing.T) {
+	resp := generate(t, sampleRequest())
+	if got := resp.GetMinimumEdition(); got != int32(descriptorpb.Edition_EDITION_PROTO3) {
+		t.Errorf("MinimumEdition = %d, want EDITION_PROTO3", got)
+	}
+	if got := resp.GetMaximumEdition(); got != int32(descriptorpb.Edition_EDITION_2024) {
+		t.Errorf("MaximumEdition = %d, want EDITION_2024", got)
+	}
+}
