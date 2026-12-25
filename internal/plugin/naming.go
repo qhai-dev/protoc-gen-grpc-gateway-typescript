@@ -1,55 +1,48 @@
-package naming
+package plugin
 
 import (
 	"fmt"
 	"path"
 	"strings"
+
+	"github.com/iancoleman/strcase"
 )
 
-// FileBase returns the proto path with the .proto suffix removed. This is the
-// single anchor for every output path and import path in the naming.
-//
-//	user/v1/user.proto -> user/v1/user
-func FileBase(protoPath string) string {
+const (
+	pluginName      = "protoc-gen-grpc-gateway-typescript"
+	contractVersion = "v2"
+)
+
+// fieldName returns the property name emitted for a proto field: lowerCamelCase
+// derived from the proto field name, not the descriptor's json_name.
+func fieldName(protoName string) string {
+	return strcase.ToLowerCamel(protoName)
+}
+
+// fileBase returns the proto path with the .proto suffix removed.
+func fileBase(protoPath string) string {
 	return strings.TrimSuffix(protoPath, ".proto")
 }
 
-// OutputSuffix is the fixed suffix of every generated file. It mirrors
-// protoc-gen-grpc-gateway's .pb.gw.go: a proto maps to user/v1/user.pb.gw.ts,
-// which holds the messages and the HTTP client for the grpc-gateway routes
-// declared in that proto.
-const OutputSuffix = ".pb.gw.ts"
-
-// OutputFile returns the generated file path for a proto path.
-func OutputFile(protoPath string) string {
-	return FileBase(protoPath) + OutputSuffix
+// outputFile returns the generated file path for a proto path.
+func outputFile(protoPath string) string {
+	return fileBase(protoPath) + ".pb.gw.ts"
 }
 
-// ImportPath returns the module specifier and namespace alias used to import
+// importPath returns the module specifier and namespace alias used to import
 // the generated file for targetProto from the file at sourceProto.
-//
-// It returns ok=false for proto files that must never be generated or imported:
-// well-known types are inlined as TypeScript primitives, and the google.api
-// descriptors exist only to carry annotations.
-func ImportPath(sourceProto, targetProto string) (spec, alias string, ok bool) {
-	alias = ImportAlias(targetProto)
-	if SkipProto(targetProto) {
+func importPath(sourceProto, targetProto string) (spec, alias string, ok bool) {
+	alias = importAlias(targetProto)
+	if skipProto(targetProto) {
 		return "", "", false
 	}
-	return relativeImport(FileBase(sourceProto)+".ts", OutputFile(targetProto)), alias, true
+	return relativeImport(fileBase(sourceProto)+".ts", outputFile(targetProto)), alias, true
 }
 
-// relativeImport builds a relative module specifier that names the generated
-// TypeScript source file explicitly (`./address.pb.gw.ts`). The extension is
-// part of the contract: TypeScript resolves it with allowImportingTsExtensions
-// (noEmit / bundler) or rewrites it to `.js` in emitted output with
-// rewriteRelativeImportExtensions.
 func relativeImport(sourceFile, targetFile string) string {
 	return relativePath(path.Dir(sourceFile), targetFile)
 }
 
-// relativePath builds a `./`-prefixed relative module specifier from one
-// directory to another file.
 func relativePath(fromFileDir, target string) string {
 	from := splitDir(fromFileDir)
 	to := splitDir(path.Dir(target))
@@ -67,8 +60,6 @@ func relativePath(fromFileDir, target string) string {
 	parts = append(parts, path.Base(target))
 
 	joined := path.Join(parts...)
-	// path.Join keeps leading "..", so only prefix "./" for sibling or deeper
-	// paths. A specifier like "./../x" is valid but noise.
 	if strings.HasPrefix(joined, "..") {
 		return joined
 	}
@@ -82,11 +73,9 @@ func splitDir(dir string) []string {
 	return strings.Split(dir, "/")
 }
 
-// ImportAlias derives the namespace import alias from the target proto's base
-// name: user/v1/address.proto -> address. Files sharing a base name are
-// disambiguated by the plan's import table (codegen.ImportSet) when they are
-// both imported into the same output file.
-func ImportAlias(protoPath string) string {
+// importAlias derives the namespace import alias from the target proto's base
+// name: user/v1/address.proto -> address.
+func importAlias(protoPath string) string {
 	base := strings.TrimSuffix(path.Base(protoPath), ".proto")
 
 	var b strings.Builder
@@ -108,9 +97,6 @@ func ImportAlias(protoPath string) string {
 	return alias
 }
 
-// reservedAliases cannot be used as an import namespace identifier in both
-// value and type positions. The list includes TypeScript keywords and type
-// operators such as readonly, keyof, infer and unique.
 var reservedAliases = map[string]bool{
 	"abstract": true, "accessor": true, "any": true, "as": true,
 	"asserts": true, "async": true, "await": true, "bigint": true,
@@ -134,11 +120,9 @@ var reservedAliases = map[string]bool{
 	"yield": true,
 }
 
-// IsReservedIdentifier reports whether name is a TypeScript keyword that cannot
+// isReservedIdentifier reports whether name is a TypeScript keyword that cannot
 // be declared at module scope, in either the type or the value namespace.
-// Contextual words such as get, set, from or type are valid declaration names
-// and are not included.
-func IsReservedIdentifier(name string) bool {
+func isReservedIdentifier(name string) bool {
 	return reservedDeclarations[name]
 }
 
@@ -157,9 +141,9 @@ var reservedDeclarations = map[string]bool{
 	"with": true, "yield": true,
 }
 
-// IsReservedTypeName reports whether name is a keyword or a TypeScript
+// isReservedTypeName reports whether name is a keyword or a TypeScript
 // primitive type name that cannot be declared as a type alias.
-func IsReservedTypeName(name string) bool {
+func isReservedTypeName(name string) bool {
 	return reservedDeclarations[name] || reservedTypeAliases[name]
 }
 
@@ -169,11 +153,10 @@ var reservedTypeAliases = map[string]bool{
 	"undefined": true, "unknown": true,
 }
 
-// SkipProto reports whether a proto file is deliberately outside the generated
-// set. The listed files are the well-known type files the generator inlines and
-// the google.api annotation descriptors. Other google/api and google/protobuf
-// protos are ordinary files that can be generated normally.
-func SkipProto(protoPath string) bool {
+// skipProto reports whether a proto file is deliberately outside the generated
+// set: the well-known type files the generator inlines and the google.api
+// annotation descriptors.
+func skipProto(protoPath string) bool {
 	return skippedProtos[protoPath]
 }
 
@@ -190,11 +173,10 @@ var skippedProtos = map[string]bool{
 	"google/api/httpbody.proto":        true,
 }
 
-// Header renders the stable file banner. No timestamps, no absolute paths: two
-// runs over the same input must produce byte-identical files.
-func Header(pluginName, protoPath string) string {
+// header renders the stable file banner.
+func header(protoPath string) string {
 	return fmt.Sprintf(
 		"// Code generated by %s. DO NOT EDIT.\n// @grpc-gateway-typescript-contract: %s\n// source: %s\n",
-		pluginName, ContractVersion, protoPath,
+		pluginName, contractVersion, protoPath,
 	)
 }

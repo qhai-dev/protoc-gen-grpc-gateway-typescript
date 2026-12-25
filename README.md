@@ -28,14 +28,9 @@ Their proto files, and the `google.api` annotation descriptors (`annotations`,
 
 ```
 main.go                  protocol entry point: request in, response out
-internal/plugin          the protoc protocol boundary (rejects unknown parameters)
-internal/naming          output paths, type/field names and import specifiers
-internal/wkt             well-known type classification
-internal/httprule        google.api.http templates, bodies and query leaves
-internal/model           resolved proto model: canonical field identity, bindings, access chains
-internal/plan            per-file rendering plan: declarations, imports, helpers, reserved names, method names, query encoding
-internal/generator       embedded-template TypeScript renderers consuming the model and plan
-internal/codegen         TypeScript syntax, fixed helpers, transport contract, output writer
+internal/plugin          analyse descriptors into rendering data, prepare it, render embedded templates
+internal/httprule        google.api.http rules, path templates and field paths
+internal/codegen         minimal TypeScript output writer (imports, indentation, sections)
 examples/                pnpm workspace: proto package plus two Vite React apps
 examples/apis            @examples/apis: proto sources and generated client, built with tsc
 examples/axios           Vite + React app wiring the generated client to an axios transport
