@@ -1,135 +1,104 @@
+// Package codegen accumulates generated TypeScript source with stable
+// formatting: deterministic import order and deterministic declaration order.
 package codegen
 
-import "strings"
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
 
-// Depth reports the current indent level.
-func (f *File) Depth() int { return f.indent }
-
-// IsIdentifier reports whether s can be used as a bare TypeScript property or
-// variable name without quoting.
-func IsIdentifier(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i, r := range s {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r == '_', r == '$':
-		case i > 0 && r >= '0' && r <= '9':
-		default:
-			return false
-		}
-	}
-	return true
+// File accumulates one generated file: a header, sorted imports and a body.
+type File struct {
+	header  string
+	imports map[string]string // module -> alias
+	body    strings.Builder
+	indent  int
 }
 
-// Property declares a property name, quoting it when it is not a valid
-// identifier. Quoted names are always valid as object literal keys and as
-// interface member names.
-func Property(name string) string {
-	if IsIdentifier(name) {
-		return name
+// NewFile starts a generated file with the given header.
+func NewFile(header string) *File {
+	return &File{
+		header:  header,
+		imports: map[string]string{},
 	}
-	return Quote(name)
 }
 
-// Quote renders a double-quoted TypeScript string literal.
-func Quote(s string) string {
+// AddImport records `import type * as alias from "module"`. Repeated calls for
+// the same module are collapsed; the first alias wins.
+func (f *File) AddImport(module, alias string) {
+	if _, ok := f.imports[module]; !ok {
+		f.imports[module] = alias
+	}
+}
+
+// Body returns the accumulated body without the header or imports.
+func (f *File) Body() string {
+	return f.body.String()
+}
+
+// P writes one line at the current indent level.
+func (f *File) P(format string, args ...any) {
+	line := format
+	if len(args) > 0 {
+		line = fmt.Sprintf(format, args...)
+	}
+	f.writeIndented(line)
+}
+
+// PRaw writes a multi-line block, indenting every line.
+func (f *File) PRaw(block string) {
+	for _, line := range strings.Split(strings.TrimRight(block, "\n"), "\n") {
+		f.writeIndented(line)
+	}
+}
+
+// PVerbatim writes a block whose lines already carry their own indentation.
+func (f *File) PVerbatim(block string) {
+	f.body.WriteString(strings.TrimRight(block, "\n"))
+	f.body.WriteString("\n")
+}
+
+func (f *File) writeIndented(line string) {
+	if line == "" {
+		f.body.WriteString("\n")
+		return
+	}
+	f.body.WriteString(strings.Repeat("  ", f.indent))
+	f.body.WriteString(line)
+	f.body.WriteString("\n")
+}
+
+// Indent runs fn one level deeper.
+func (f *File) Indent(fn func()) {
+	f.indent++
+	defer func() { f.indent-- }()
+	fn()
+}
+
+// Empty reports whether nothing but the header has been written.
+func (f *File) Empty() bool {
+	return strings.TrimSpace(f.body.String()) == ""
+}
+
+// WriteString renders the complete file: header, sorted imports, body.
+func (f *File) WriteString() string {
 	var b strings.Builder
-	b.WriteByte('"')
-	for _, r := range s {
-		switch r {
-		case '"':
-			b.WriteString(`\"`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\t':
-			b.WriteString(`\t`)
-		default:
-			b.WriteRune(r)
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
-}
+	b.WriteString(f.header)
 
-// Access renders the property accessor for name: `.name` when it is a valid
-// identifier, `["name"]` otherwise. Callers prepend `?.` themselves.
-func Access(name string) string {
-	if IsIdentifier(name) {
-		return "." + name
-	}
-	return "[" + Quote(name) + "]"
-}
-
-// AccessChain renders a property chain rooted at root. The first hop uses
-// codegen.Access and later hops use optional chaining, because every singular
-// field in the generated types is optional unless bound to a path variable.
-func AccessChain(root string, hops []string) string {
-	var b strings.Builder
-	b.WriteString(root)
-	for i, hop := range hops {
-		if i == 0 {
-			b.WriteString(Access(hop))
-			continue
+	if len(f.imports) > 0 {
+		b.WriteString("\n")
+		for _, module := range slices.Sorted(maps.Keys(f.imports)) {
+			fmt.Fprintf(&b, "import type * as %s from %q;\n", f.imports[module], module)
 		}
-		b.WriteString("?.")
-		if IsIdentifier(hop) {
-			b.WriteString(hop)
-		} else {
-			b.WriteByte('[')
-			b.WriteString(Quote(hop))
-			b.WriteByte(']')
-		}
-	}
-	return b.String()
-}
-
-// RequiredAccessChain renders a property chain rooted at root using direct
-// property access at every hop. Every field on the chain is required by the
-// generated type.
-func RequiredAccessChain(root string, hops []string) string {
-	var b strings.Builder
-	b.WriteString(root)
-	for _, hop := range hops {
-		b.WriteString(Access(hop))
-	}
-	return b.String()
-}
-
-// JSDoc renders proto leading comments as a JSDoc block, one source line per
-// output line. indent is prepended to every line. It returns "" when there is no
-// comment text.
-//
-// protoc's leading comments carry the space after `//` already, so each line is
-// used as-is apart from that; the historical protoc-gen-go convention of adding
-// another would double the gap.
-func JSDoc(raw, indent string) string {
-	raw = strings.TrimRight(raw, "\n")
-	if strings.TrimSpace(raw) == "" {
-		return ""
-	}
-	var b strings.Builder
-	b.WriteString(indent)
-	b.WriteString("/**\n")
-	for _, line := range strings.Split(raw, "\n") {
-		line = strings.TrimRight(line, " \t")
-		// A literal */ inside a comment would terminate the block early.
-		line = strings.ReplaceAll(line, "*/", "*\\/")
-		if line == "" {
-			b.WriteString(indent)
-			b.WriteString(" *\n")
-			continue
-		}
-		b.WriteString(indent)
-		b.WriteString(" * ")
-		b.WriteString(strings.TrimPrefix(line, " "))
 		b.WriteString("\n")
 	}
-	b.WriteString(indent)
-	b.WriteString(" */")
+
+	body := strings.TrimRight(f.body.String(), "\n")
+	if body != "" {
+		b.WriteString(body)
+		b.WriteString("\n")
+	}
 	return b.String()
 }

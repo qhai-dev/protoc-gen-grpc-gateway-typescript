@@ -17,13 +17,13 @@ type Rule struct {
 	ResponseBody FieldPath
 }
 
-// Rules returns the primary google.api.http rule attached to a method. Extra
-// additional_bindings are ignored: one RPC maps to one generated client method,
-// using the primary binding only.
+// RuleFor parses the primary google.api.http annotation attached to method.
+// Additional bindings are ignored: one RPC maps to one generated client method.
+// It returns (nil, nil) when the method has no annotation.
 //
-// Rules parses syntax only. Field resolution and canonicalization happen once in
-// the model, against the request/response descriptors.
-func Rules(method protoreflect.MethodDescriptor) ([]*Rule, error) {
+// RuleFor parses syntax only. Field resolution and canonicalization happen in
+// the plugin against the request/response descriptors.
+func RuleFor(method protoreflect.MethodDescriptor) (*Rule, error) {
 	opts := method.Options()
 	if opts == nil || !proto.HasExtension(opts, annotations.E_Http) {
 		return nil, nil
@@ -32,30 +32,23 @@ func Rules(method protoreflect.MethodDescriptor) ([]*Rule, error) {
 	if !ok || rule == nil {
 		return nil, nil
 	}
-
-	primary, err := parseRule(method, rule, 0)
-	if err != nil {
-		return nil, err
-	}
-	return []*Rule{primary}, nil
+	return parseRule(method, rule, 0)
 }
 
 func parseRule(method protoreflect.MethodDescriptor, rule *annotations.HttpRule, index int) (*Rule, error) {
-	pattern, ok := rule.GetPattern().(*annotations.HttpRule_Custom)
-	if ok {
-		// custom { kind: "HEAD" path: "/v1/..." } maps to an arbitrary verb.
-		kind := strings.ToUpper(strings.TrimSpace(pattern.Custom.GetKind()))
+	if custom, ok := rule.GetPattern().(*annotations.HttpRule_Custom); ok {
+		kind := strings.ToUpper(strings.TrimSpace(custom.Custom.GetKind()))
 		if kind == "" {
 			return nil, fmt.Errorf("%s: custom http rule %d has no kind", method.FullName(), index+1)
 		}
-		return buildRule(method, kind, pattern.Custom.GetPath(), rule, index)
+		return buildRule(method, kind, custom.Custom.GetPath(), rule, index)
 	}
 
-	method2, path := patternOf(rule)
-	if method2 == "" || path == "" {
+	httpMethod, path := patternOf(rule)
+	if httpMethod == "" || path == "" {
 		return nil, fmt.Errorf("%s: http rule %d has no method/path pattern", method.FullName(), index+1)
 	}
-	return buildRule(method, method2, path, rule, index)
+	return buildRule(method, httpMethod, path, rule, index)
 }
 
 func patternOf(rule *annotations.HttpRule) (string, string) {
